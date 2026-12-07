@@ -62,7 +62,7 @@ function ImmichForm({ settings, reload }: Props) {
         <input type="password" autoComplete="off" placeholder={settings.has_api_key ? "saved — leave empty to keep" : ""}
           value={key} onChange={(e) => setKey(e.target.value)} />
       </label>
-      <p className="muted">Needs asset.upload, album.read, album.create and albumAsset.create.</p>
+      <p className="muted">Needs asset.upload, album.read, album.create and albumAsset.create; album.update to follow renames.</p>
       <div className="row">
         <button className="primary">Save</button>
         <button type="button" onClick={() => act("Connection works.", () => api("/settings/immich/test", "POST", body))}>
@@ -102,10 +102,12 @@ function CookiesForm({ settings, reload }: Props) {
 function ScheduleForm({ settings }: { settings: Settings }) {
   const [interval, setIntervalMinutes] = useState(settings.interval_minutes);
   const [includeNew, setIncludeNew] = useState(settings.include_new);
+  const [followRenames, setFollowRenames] = useState(settings.follow_renames);
   const [result, act] = useAction();
   return (
-    <Section title="Schedule" result={result}
-      onSubmit={() => act("Saved.", () => api("/settings/schedule", "PUT", { interval_minutes: interval, include_new: includeNew }))}>
+    <Section title="Schedule and behaviour" result={result}
+      onSubmit={() => act("Saved.", () => api("/settings/schedule", "PUT",
+        { interval_minutes: interval, include_new: includeNew, follow_renames: followRenames }))}>
       <label>
         Check for changes
         <select value={interval} onChange={(e) => setIntervalMinutes(Number(e.target.value))}>
@@ -120,6 +122,11 @@ function ScheduleForm({ settings }: { settings: Settings }) {
         <input type="checkbox" checked={includeNew} onChange={(e) => setIncludeNew(e.target.checked)} />
         <span>Synchronise new albums automatically</span>
       </label>
+      <label className="check">
+        <input type="checkbox" checked={followRenames} onChange={(e) => setFollowRenames(e.target.checked)} />
+        <span>Rename the Immich album when you rename it in Google Photos</span>
+      </label>
+      {followRenames && <p className="muted">Your API key also needs album.update.</p>}
       <p className="muted">All albums are rechecked once a day.</p>
       <div className="row"><button className="primary">Save</button></div>
     </Section>
@@ -148,7 +155,7 @@ function MailForm({ settings, reload }: Props) {
         <select value={smtp.security} onChange={(e) => setSmtp({ ...smtp, security: e.target.value as Smtp["security"] })}>
           <option value="starttls">STARTTLS (usually port 587)</option>
           <option value="ssl">TLS (usually port 465)</option>
-          <option value="none">none</option>
+          <option value="none">none (unencrypted, only for a server on this machine)</option>
         </select>
       </label>
       <label>

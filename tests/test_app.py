@@ -92,6 +92,37 @@ class WebTest(Case):
                  for _ in range(6)]
         self.assertEqual(codes, [401] * 5 + [429])
 
+    def test_refuses_large_or_unsized_bodies(self):
+        huge = {"password": "x" * 2_000_000}
+        self.assertEqual(self.client.post("/api/login", json=huge, headers=HEADERS).status_code, 413)
+        chunked = self.client.post("/api/login", content=iter([b"{}"]), headers=HEADERS)
+        self.assertEqual(chunked.status_code, 411)
+
+    def test_guessing_is_limited_across_addresses(self):
+        app = web.create_app(self.runner, PASSWORD, worker=False)
+        codes = [TestClient(app, client=(f"10.0.{i // 250}.{i % 250}", 1)).post(
+            "/api/login", json={"password": "no"}, headers=HEADERS).status_code for i in range(web.LOGIN_TOTAL + 1)]
+        self.assertEqual(codes[-2:], [401, 429])
+
+    def test_rejects_odd_immich_input(self):
+        self.sign_in()
+        for body in ({"url": "http://immich.test", "api_key": "a" + chr(10) + "b"},
+                     {"url": "http://user:pw@immich.test", "api_key": "k"},
+                     {"url": "http://immich.test/?x=", "api_key": "k"}):
+            code = self.client.put("/api/settings/immich", json=body, headers=HEADERS).status_code
+            self.assertIn(code, (400, 422), body)
+
+    def test_unchanged_address_with_slash_keeps_the_key(self):
+        self.sign_in()
+        self.runner.settings.update(lambda s: s.update(immich_url="http://immich.test/"))
+        body = {"url": "http://immich.test/", "api_key": ""}
+        self.assertEqual(self.client.put("/api/settings/immich", json=body, headers=HEADERS).status_code, 200)
+
+    def test_security_headers(self):
+        headers = self.client.get("/api/status").headers
+        self.assertIn("form-action 'self'", headers["content-security-policy"])
+        self.assertEqual(headers["x-content-type-options"], "nosniff")
+
     def test_secrets_are_write_only_and_bound_to_their_target(self):
         self.sign_in()
         self.assertNotIn("test-key", self.client.get("/api/settings").text)
@@ -119,6 +150,12 @@ class WebTest(Case):
         fakes.Google.signed_in = False
         self.assertEqual(self.client.post("/api/cookies", json={"content": COOKIES}, headers=HEADERS).status_code, 400)
         self.assertEqual(list(self.data.glob("*.upload")), [])
+
+    def test_follow_renames_setting(self):
+        self.sign_in()
+        body = {"interval_minutes": 60, "include_new": True, "follow_renames": True}
+        self.assertEqual(self.client.put("/api/settings/schedule", json=body, headers=HEADERS).status_code, 200)
+        self.assertTrue(self.client.get("/api/settings").json()["follow_renames"])
 
     def test_album_switch(self):
         self.sign_in()

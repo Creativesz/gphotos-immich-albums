@@ -21,7 +21,8 @@ from . import store
 
 SESSION = "gpia_session"
 SESSION_SECONDS = 30 * 24 * 3600
-LOGIN_WINDOW, LOGIN_TRIES = 15 * 60, 5
+LOGIN_WINDOW, LOGIN_TRIES, LOGIN_TOTAL = 15 * 60, 5, 50
+MAX_BODY = 1_000_000
 
 
 class Body(BaseModel):
@@ -34,12 +35,14 @@ class Login(Body):
 
 class ImmichSettings(Body):
     url: str = Field(max_length=500)
-    api_key: str = Field("", max_length=500)  # empty keeps the stored key
+    # empty keeps the stored key; printable only, so it can never end up in a header error message
+    api_key: str = Field("", max_length=500, pattern=r"^[!-~]*$")
 
 
 class ScheduleSettings(Body):
     interval_minutes: Literal[15, 60, 360, 720, 1440]
     include_new: bool
+    follow_renames: bool = False
 
 
 class SmtpSettings(Body):
@@ -107,10 +110,19 @@ def create_app(runner, password, static=None, worker=True):
         # Other sites cannot send this header without a CORS permission, which is never given.
         if request.method not in ("GET", "HEAD") and request.headers.get("x-gpia") != "1":
             return JSONResponse({"detail": "Missing request header"}, 403)
+        # The body is read before the login check, so its size is limited here.
+        if "transfer-encoding" in request.headers:
+            return JSONResponse({"detail": "Content-Length required"}, 411)
+        size = request.headers.get("content-length", "0")
+        if not size.isdigit() or int(size) > MAX_BODY:
+            return JSONResponse({"detail": "Request too large"}, 413)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if request.url.path.startswith("/api"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -128,8 +140,13 @@ def create_app(runner, password, static=None, worker=True):
         client = request.client.host if request.client else "?"
         now = time.time()
         with lock:
-            recent = [t for t in failures.get(client, []) if now - t < LOGIN_WINDOW]
-            if len(recent) >= LOGIN_TRIES:
+            for address, times in list(failures.items()):
+                failures[address] = [t for t in times if now - t < LOGIN_WINDOW]
+                if not failures[address]:
+                    del failures[address]
+            recent = failures.get(client, [])
+            # The total also holds when a proxy lets clients choose their own address.
+            if len(recent) >= LOGIN_TRIES or sum(map(len, failures.values())) >= LOGIN_TOTAL:
                 raise HTTPException(429, "Too many attempts, wait a quarter of an hour")
             if not hmac.compare_digest(body.password.encode(), password.encode()):
                 failures[client] = recent + [now]
@@ -194,16 +211,18 @@ def create_app(runner, password, static=None, worker=True):
             "has_api_key": bool(settings["immich_api_key"]),
             "interval_minutes": settings["interval_minutes"],
             "include_new": settings["include_new"],
+            "follow_renames": settings.get("follow_renames", False),
             "smtp": {k: v for k, v in smtp.items() if k != "password"} | {"has_password": bool(smtp["password"])},
             "has_cookies": runner.cookies_file.exists(),
         }
 
     def immich_from(body):
         url = body.url.strip().rstrip("/")
-        if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).netloc:
-            raise HTTPException(400, "The address must start with http:// or https://")
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc or "@" in parts.netloc or parts.query or parts.fragment:
+            raise HTTPException(400, "Use a plain address such as http://127.0.0.1:2283")
         settings = runner.settings.get()
-        if not body.api_key and (url != settings["immich_url"] or not settings["immich_api_key"]):
+        if not body.api_key and (url != settings["immich_url"].rstrip("/") or not settings["immich_api_key"]):
             raise HTTPException(400, "Enter the API key for this address")
         return url, body.api_key.strip() or settings["immich_api_key"]
 
@@ -228,6 +247,8 @@ def create_app(runner, password, static=None, worker=True):
     @api.put("/settings/schedule")
     def save_schedule(body: ScheduleSettings):
         runner.settings.update(lambda s: s.update(body.model_dump()))
+        if body.follow_renames:
+            runner.request("sync")  # record which Immich album belongs to which Google album
         runner.next_run = min(runner.next_run, time.time() + body.interval_minutes * 60)
         runner.wake.set()
         return {}

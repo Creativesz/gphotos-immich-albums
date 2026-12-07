@@ -32,7 +32,7 @@ class FakeGoogle:
 class FakeImmich:
     def __init__(self, files, albums=None, trashed=()):
         self.files, self._albums, self.trashed = files, dict(albums or {}), trashed
-        self.created, self.added = [], {}
+        self.created, self.added, self.renamed = [], {}, []
 
     def albums(self):
         return dict(self._albums)
@@ -43,7 +43,12 @@ class FakeImmich:
 
     def create_album(self, name):
         self.created.append(name)
+        self._albums[name] = "id-" + name
         return "id-" + name
+
+    def rename(self, album_id, name):
+        self.renamed.append((album_id, name))
+        self._albums = {(name if i == album_id else n): i for n, i in self._albums.items()}
 
     def add(self, album_id, asset_ids):
         self.added.setdefault(album_id, []).extend(asset_ids)
@@ -101,6 +106,54 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(run(FakeGoogle([album("k", "Trip", 5)], {"k": []}), FakeImmich([])), 1)
         with self.assertRaises(RuntimeError):
             run(FakeGoogle([], {}), FakeImmich([]))
+
+
+class RenameTest(unittest.TestCase):
+    def setUp(self):
+        self.immich, self.state, self.info = FakeImmich(["a", "b"]), {}, {}
+
+    def sync(self, titles, follow=True, dry_run=False):
+        albums = [album(k, t, 1) for k, t in titles.items()]
+        google = FakeGoogle(albums, {"1": ["a"], "2": ["b"]})
+        return sync.sync_once(google, self.immich, self.state, False, lambda a: True, dry_run, self.info, follow)
+
+    def test_renames_the_linked_album(self):
+        self.sync({"1": "Old"})
+        self.sync({"1": "New"})
+        self.assertEqual((self.immich.renamed, self.immich.created), ([("id-Old", "New")], ["Old"]))
+        self.sync({"1": "Newer"})
+        self.assertEqual(self.immich.renamed[-1], ("id-Old", "Newer"))
+
+    def test_off_creates_a_new_album(self):
+        self.sync({"1": "Old"}, follow=False)
+        self.sync({"1": "New"}, follow=False)
+        self.assertEqual((self.immich.renamed, self.immich.created), ([], ["Old", "New"]))
+
+    def test_never_renames_a_shared_or_taken_name(self):
+        self.sync({"1": "Same", "2": "Same"})
+        self.sync({"1": "Other", "2": "Same"})  # "2" still uses it
+        self.sync({"1": "Other", "2": "Other"})  # the new name is already taken
+        self.assertEqual(self.immich.renamed, [])
+
+    def test_leaves_an_album_renamed_in_immich(self):
+        self.sync({"1": "Old"})
+        self.immich.rename("id-Old", "Mine")
+        self.immich.renamed.clear()
+        self.sync({"1": "New"})
+        self.assertEqual((self.immich.renamed, self.immich.created), ([], ["Old", "New"]))
+
+    def test_preview_does_not_rename(self):
+        self.sync({"1": "Old"})
+        self.sync({"1": "New"}, dry_run=True)
+        self.assertEqual((self.immich.renamed, self.info["1"]["link"]["name"]), ([], "Old"))
+
+    def test_refused_rename_is_retried_without_creating_a_copy(self):
+        self.sync({"1": "Old"})
+        rename, self.immich.rename = self.immich.rename, lambda *a: (_ for _ in ()).throw(RuntimeError("403"))
+        self.assertEqual(self.sync({"1": "New"}), 1)
+        self.immich.rename = rename
+        self.sync({"1": "New"})
+        self.assertEqual((self.immich.renamed, self.immich.created), ([("id-Old", "New")], ["Old"]))
 
 
 class ParseTest(unittest.TestCase):

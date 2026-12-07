@@ -28,6 +28,7 @@ export type Settings = {
   has_api_key: boolean;
   interval_minutes: number;
   include_new: boolean;
+  follow_renames: boolean;
   smtp: Smtp & { has_password: boolean };
   has_cookies: boolean;
 };

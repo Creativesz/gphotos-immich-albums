@@ -47,6 +47,9 @@ class Immich:
         self.created.append(name)
         return name
 
+    def rename(self, album_id, name):
+        pass
+
     def add(self, album_id, asset_ids):
         pass
 

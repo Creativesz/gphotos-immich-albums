@@ -96,7 +96,8 @@ class Runner:
         try:
             google = self.google(str(self.cookies_file))
             failures = sync.sync_once(google, self.immich(settings["immich_url"], settings["immich_api_key"]),
-                                      dict(versions) if preview else versions, full, self.choose, preview, info)
+                                      dict(versions) if preview else versions, full, self.choose, preview, info,
+                                      settings.get("follow_renames", False))
             google.save_cookies()
             if failures:
                 error = f"{failures} album(s) failed, see the messages"

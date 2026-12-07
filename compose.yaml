@@ -7,5 +7,9 @@ services:
     network_mode: host
     user: "${PUID:-1000}:${PGID:-1000}"
     env_file: .env
+    # The tool only needs to write to /data.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ./data:/data

@@ -158,6 +158,9 @@ class Immich:
     def create_album(self, name):
         return self.request("POST", "/albums", {"albumName": name})["id"]
 
+    def rename(self, album_id, name):
+        self.request("PATCH", f"/albums/{album_id}", {"albumName": name})  # needs album.update
+
     def add(self, album_id, asset_ids):
         for start in range(0, len(asset_ids), 500):
             results = self.request("PUT", f"/albums/{album_id}/assets", {"ids": asset_ids[start : start + 500]})
@@ -166,7 +169,19 @@ class Immich:
                 raise RuntimeError(f"Immich refused some assets: {errors}")
 
 
-def sync_once(google, immich, state, full, wanted, dry_run, info):
+def renamable(key, title, existing, info):
+    """The Immich album to rename after a Google rename, or None if that is not clearly right."""
+    link = info[key].get("link")
+    if not link or link["name"] == title or title in existing or existing.get(link["name"]) != link["id"]:
+        return None  # nothing changed, the name is taken, or it was changed or deleted in Immich
+    shared = any(
+        other.get("title") == link["name"] or (other.get("link") or {}).get("id") == link["id"]
+        for k, other in info.items() if k != key
+    )
+    return None if shared else link
+
+
+def sync_once(google, immich, state, full, wanted, dry_run, info, follow_renames=False):
     """Sync wanted albums that changed (all if full). Returns the number of failed albums.
 
     state maps album key to its last synced version. info collects what the web page shows per album.
@@ -182,13 +197,21 @@ def sync_once(google, immich, state, full, wanted, dry_run, info):
     existing = immich.albums()
     failures = 0
     for album in albums:
-        key, title, version = album["key"], album["title"], [album["modified"], album["count"]]
+        key, title = album["key"], album["title"]
+        version = [title, album["modified"], album["count"]]
         if not title or not wanted(album):
             state.pop(key, None)  # so that switching it on again syncs it at once
             continue
         if not full and state.get(key) == version:
             continue
         try:
+            link = renamable(key, title, existing, info) if follow_renames else None
+            if link:
+                log.info("%s%s: rename to %s", "[preview] " if dry_run else "", link["name"], title)
+                if not dry_run:
+                    immich.rename(link["id"], title)
+                    info[key]["link"] = {"id": link["id"], "name": title}
+                existing[title] = existing.pop(link["name"])
             items = google.items(key)
             if album["count"] and not items:
                 raise RuntimeError("no items read: the API probably changed")
@@ -209,6 +232,7 @@ def sync_once(google, immich, state, full, wanted, dry_run, info):
                 if title not in existing:
                     existing[title] = immich.create_album(title)
                 immich.add(existing[title], asset_ids)
+                info[key]["link"] = {"id": existing[title], "name": title}
             state[key] = version
         except Exception as error:  # one broken album must not block the others
             failures += 1

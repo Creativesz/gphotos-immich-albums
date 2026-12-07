@@ -45,6 +45,7 @@ def settings_file(data_dir, env):
         "immich_api_key": env.get("IMMICH_API_KEY", ""),
         "interval_minutes": 60,
         "include_new": True,
+        "follow_renames": False,
         "albums": {},  # Google album key -> sync it or not
         "excluded_names": names,  # applied when an album is seen for the first time
         "smtp": dict(DEFAULT_SMTP),
