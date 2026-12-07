@@ -70,7 +70,7 @@ are still picked up).
 
 - A Linux machine with **Docker** and **Docker Compose**, that can reach your Immich
 - **Immich 3.x** (developed against 3.4.2)
-- A desktop browser to export your Google cookies
+- Firefox on a desktop computer, to export your Google cookies
 - Your photos already in Immich **as the original files** (see [Limitations](#limitations))
 
 ## Installation
@@ -108,8 +108,11 @@ Check that it runs with `docker compose ps`.
 
 ### Step 3: get your Google cookies ready
 
-1. Install an extension that exports cookies in Netscape format, for example
-   [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc),
+**Use Firefox.** Chrome can tie a Google session to your computer, and a copy of such a session stops working
+within a few hours.
+
+1. In Firefox, install an extension that exports cookies in Netscape format, for example
+   [Get cookies.txt LOCALLY](https://addons.mozilla.org/firefox/addon/get-cookies-txt-locally/),
    and allow it in private windows.
 2. Open a **private window** and sign in at <https://photos.google.com>.
 3. Export the cookies **of this site** (not of all sites).
@@ -201,8 +204,9 @@ plus the latest runs and the age of your cookies. History is kept for 90 days.
 ### Keeping the session alive
 
 Google stops accepting an exported session after a while unless it is refreshed, which a browser does in the
-background. Every 9 minutes the tool asks `accounts.google.com` for fresh cookies in the same way. This is
-undocumented too: Google can still end a session, and then you upload new cookies.
+background. Every 9 minutes the tool asks `accounts.google.com` for fresh cookies in the same way. This works
+with cookies exported from Firefox (see step 3); the **Dashboard** shows when Google last sent a new session
+cookie. All of this is undocumented: Google can still end a session, and then you upload new cookies.
 
 ### Following renames
 

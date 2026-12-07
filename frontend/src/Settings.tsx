@@ -82,7 +82,7 @@ export function CookiesForm({ settings, reload }: Props) {
     <Section title="Google Photos cookies" result={result}>
       <p>{settings.has_cookies ? "Cookies are saved." : "No cookies yet."}</p>
       <ol className="muted">
-        <li>Open a private browser window and sign in at photos.google.com.</li>
+        <li>In Firefox, open a private window and sign in at photos.google.com. Cookies from Chrome can stop working within hours.</li>
         <li>Export that site's cookies in Netscape format, e.g. with “Get cookies.txt LOCALLY”.</li>
         <li>Close the window without signing out, upload the file here, then delete it from your computer.</li>
       </ol>
