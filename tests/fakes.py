@@ -30,6 +30,25 @@ class Google:
         pass
 
 
+class Session:
+    """Stands in for the background refresh of the Google session."""
+
+    refreshes = 0
+    broken = False
+
+    def __init__(self, cookies_file):
+        pass
+
+    def refresh(self):
+        if self.broken:
+            raise OSError("HTTP Error 401: Unauthorized")
+        Session.refreshes += 1
+        return True
+
+    def save_cookies(self):
+        pass
+
+
 class Immich:
     created = []
 

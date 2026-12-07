@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, RunRecord } from "./api";
+import { api, RunRecord, Status } from "./api";
 
 const DAYS = 30;
 
@@ -48,13 +48,54 @@ function Chart({ title, days, value, unit = "", tone = "series" }: {
   );
 }
 
-export function Dashboard({ running }: { running: string | null }) {
+/** 90 -> "1 min", 7200 -> "2 h", 200000 -> "2 days" */
+function age(seconds: number) {
+  if (seconds < 3600) return `${Math.max(0, Math.floor(seconds / 60))} min`;
+  if (seconds < 172800) return `${Math.floor(seconds / 3600)} h`;
+  return `${Math.floor(seconds / 86400)} days`;
+}
+
+/** How long the uploaded cookies have lasted, and whether keeping them alive works. */
+function GoogleSession({ session: { uploaded, refresh, signed_out_since: ended } }: { session: Status["session"] }) {
+  const when = (t: number) => new Date(t * 1000).toLocaleString();
+  const dead = ended !== null && (uploaded === null || ended >= uploaded);
+  return (
+    <section className="panel">
+      <h2>Google session</h2>
+      <p className={dead ? "bad" : ""}>
+        {dead
+          ? uploaded === null
+            ? `The cookies stopped working on ${when(ended)}.`
+            : `The cookies stopped working about ${age(ended - uploaded)} after the upload.`
+          : uploaded === null
+            ? "Age of the cookies unknown. It is shown after the next upload."
+            : `Cookies uploaded ${age(Date.now() / 1000 - uploaded)} ago (${when(uploaded)}).`}
+      </p>
+      {!dead && refresh && (
+        <p className={refresh.ok ? "muted" : "busy"}>
+          {refresh.ok ? "Google accepted the last session check, " : "Google refused the last session check, "}
+          {when(refresh.time)}.{" "}
+          {refresh.renewed ? `Last new session cookie: ${when(refresh.renewed)}.` : "No new session cookie received yet."}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function Dashboard({ running, session }: { running: string | null; session: Status["session"] }) {
   const [runs, setRuns] = useState<RunRecord[]>();
   const [error, setError] = useState("");
   useEffect(() => { api<RunRecord[]>("/history").then(setRuns, (e: Error) => setError(e.message)); }, [running]);
 
   if (!runs) return <p className="panel">{error || "Loading…"}</p>;
-  if (!runs.length) return <p className="panel">No runs recorded yet. The dashboard fills from the next run.</p>;
+  if (!runs.length) {
+    return (
+      <>
+        <p className="panel">No runs recorded yet. The dashboard fills from the next run.</p>
+        <GoogleSession session={session} />
+      </>
+    );
+  }
 
   const days = perDay(runs);
   const week = days.slice(-7);
@@ -73,6 +114,7 @@ export function Dashboard({ running }: { running: string | null }) {
           <div key={label}><dt className="muted">{label}</dt><dd>{number}</dd></div>
         ))}
       </dl>
+      <GoogleSession session={session} />
       <Chart title="Photos added per day" days={days} value={(d) => d.added} />
       <Chart title="Albums created or renamed per day" days={days} value={(d) => d.albums} />
       <Chart title="Failed runs per day" days={days} value={(d) => d.failed} tone="critical" />

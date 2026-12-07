@@ -117,7 +117,7 @@ function App() {
           <p className="panel">Almost there: fill in Immich and upload your cookies on the <a href="#settings">Settings</a> page.</p>
         )}
         {page === "status" && <StatusPage status={status} refresh={refresh} />}
-        {page === "dashboard" && <Dashboard running={status.running} />}
+        {page === "dashboard" && <Dashboard running={status.running} session={status.session} />}
         {page === "albums" && <Albums running={status.running} />}
         {page === "settings" && <SettingsPage />}
       </main>

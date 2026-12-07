@@ -12,6 +12,7 @@ from . import notify, store, sync
 FULL_EVERY = 24 * 3600
 SUMMARY_EVERY = {"daily": 24 * 3600, "weekly": 7 * 24 * 3600}
 KEEP_HISTORY = 90 * 24 * 3600
+REFRESH_EVERY = 9 * 60  # Google refuses more than about one refresh a minute
 log = logging.getLogger("sync")
 
 
@@ -28,13 +29,14 @@ class Messages(logging.Handler):
 
 class Runner:
     def __init__(self, data_dir, env, google=sync.GooglePhotos, immich=sync.Immich, send=notify.send_mail,
-                 clock=time.time):
+                 clock=time.time, session=sync.Session):
         self.data_dir = Path(data_dir)
         self.settings = store.settings_file(self.data_dir, env)
         self.state = store.JsonFile(self.data_dir / "state.json", {})
         # shortcut: one file rewritten per run (about 1-2 MB at the shortest interval), use SQLite beyond that
         self.history = store.JsonFile(self.data_dir / "history.json", {"runs": []})
         self.google, self.immich, self.send, self.clock = google, immich, send, clock
+        self.session, self.next_refresh = session, 0.0
         self.heartbeat = env.get("HEARTBEAT_URL")
         self.messages = Messages()
         log.addHandler(self.messages)
@@ -74,9 +76,38 @@ class Runner:
                     self.safely(full=forced)
                     self.next_run = self.clock() + self.settings.get()["interval_minutes"] * 60
                     continue
-                self.wake.wait(max(1, self.next_run - self.clock()))
+                self.keep_alive()
+                self.wake.wait(max(1, min(self.next_run, self.next_refresh) - self.clock()))
             else:
                 self.wake.wait(30)
+
+    def keep_alive(self):
+        """Refresh the Google session between runs. Same thread as the runs, so the files do not clash."""
+        if self.clock() < self.next_refresh:
+            return
+        self.next_refresh = self.clock() + REFRESH_EVERY
+        state = self.state.get()
+        if state.get("last_run", {}).get("signed_out"):
+            return  # nothing left to keep alive until new cookies are uploaded
+        previous = state.get("refresh", {})
+        before, renewed = previous.get("ok"), previous.get("renewed")
+        try:
+            session = self.session(str(self.cookies_file))
+            new_cookie = session.refresh()
+            session.save_cookies()
+            ok = True
+            if new_cookie:
+                renewed = self.clock()
+                log.info("Google sent a new session cookie")
+        except Exception as problem:  # the next run tells whether the session still works
+            ok = False
+            if before is not False:
+                log.warning("Could not refresh the Google session: %s", problem)
+        try:
+            self.state.update(lambda data: data.update(
+                refresh={"time": self.clock(), "ok": ok, "renewed": renewed}))
+        except OSError as problem:  # the worker thread must survive a full disk
+            log.warning("Could not save the state: %s", problem)
 
     def safely(self, **kind):
         try:
@@ -116,6 +147,10 @@ class Runner:
         state["immich_url"] = settings["immich_url"]
         if not preview:
             state["last_run"] = {"time": started, "ok": error is None, "error": error, "signed_out": signed_out}
+            if signed_out:
+                state.setdefault("signed_out_since", started)
+            elif error is None:
+                state.pop("signed_out_since", None)
             self.record(started, error, failures, stats)
             self.report(state, settings["smtp"], store.mail_options(settings))
             self.summarise(state, settings["smtp"], store.mail_options(settings))

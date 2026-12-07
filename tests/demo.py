@@ -32,11 +32,12 @@ env = {}
 if not SETUP:
     (data / "cookies.txt").write_text("# Netscape HTTP Cookie File\n")
     env = {"IMMICH_URL": "http://127.0.0.1:2283", "IMMICH_API_KEY": "demo-key", "EXCLUDE_ALBUMS": "Profile pictures"}
-runner = service.Runner(data, env, fakes.Google, Immich, send=lambda *a: None)
+runner = service.Runner(data, env, fakes.Google, Immich, send=lambda *a: None, session=fakes.Session)
 login = account.Account(data)
 if not SETUP:
     login.create("admin", PASSWORD)
     now = time.time()  # a month of made-up runs, for the dashboard
+    runner.settings.update(lambda s: s.update(cookies_uploaded=now - 3 * 86400 - 5000))
     runner.history.update(lambda h: h["runs"].extend(
         {"time": now - day * 86400 - 3600, "duration": 38 + day * 7 % 23, "ok": day not in (9, 10),
          "error": None if day not in (9, 10) else "Not signed in to Google Photos", "checked": 3 + day % 4,

@@ -17,6 +17,11 @@ export type Status = {
   last_run: Run | null;
   next_run: number | null;
   messages: { time: number; level: string; text: string }[];
+  session: {
+    uploaded: number | null;
+    refresh: { time: number; ok: boolean; renewed: number | null } | null;
+    signed_out_since: number | null;
+  };
 };
 export type Album = {
   key: string;

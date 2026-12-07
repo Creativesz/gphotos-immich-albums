@@ -44,6 +44,7 @@ It does **not** copy photos.
 - Choose per album what is synchronised
 - Preview a run without changing anything
 - Optionally follows album renames
+- Keeps the Google session alive and shows how old your cookies are
 - E-mail alerts you can switch on or off: choose what triggers them, how often to remind, and an optional summary
 - Light and dark mode: follows your system, or pick one with the button
 - Add-only: never uploads or deletes anything
@@ -195,7 +196,13 @@ Variables in `.env`:
 ### Dashboard
 
 Shows photos added, albums created or renamed, failed runs and run duration per day over the last 30 days,
-plus the latest runs. History is kept for 90 days.
+plus the latest runs and the age of your cookies. History is kept for 90 days.
+
+### Keeping the session alive
+
+Google stops accepting an exported session after a while unless it is refreshed, which a browser does in the
+background. Every 9 minutes the tool asks `accounts.google.com` for fresh cookies in the same way. This is
+undocumented too: Google can still end a session, and then you upload new cookies.
 
 ### Following renames
 

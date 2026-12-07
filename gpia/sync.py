@@ -16,6 +16,7 @@ from http.cookiejar import MozillaCookieJar
 from pathlib import Path
 
 GOOGLE = "https://photos.google.com"
+ROTATE = "https://accounts.google.com/RotateCookies"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) gphotos-immich-albums"
 log = logging.getLogger("sync")
 
@@ -70,7 +71,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-class GooglePhotos:
+class Session:
+    """The signed-in cookies, as kept in cookies.txt."""
+
     def __init__(self, cookies_file):
         self.cookies_file = Path(cookies_file)
         self.jar = MozillaCookieJar(cookies_file)
@@ -81,13 +84,21 @@ class GooglePhotos:
             raise NotSignedIn("No usable cookies.txt: upload your Google Photos cookies") from None
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.opener.addheaders = [("User-Agent", USER_AGENT)]
-        page = self.opener.open(GOOGLE + "/", timeout=60).read().decode()
-        self.tokens = {}
-        for name in ("SNlM0e", "FdrFJe", "cfb2h", "Im6cmf"):
-            found = re.search(rf'"{name}":("(?:[^"\\]|\\.)*")', page)
-            if not found:
-                raise NotSignedIn("Not signed in to Google Photos: export a fresh cookies.txt")
-            self.tokens[name] = json.loads(found[1])
+
+    def refresh(self):
+        """Ask Google for fresh session cookies, as a signed-in browser does in the background.
+
+        Without this Google stops accepting an exported session after a while. True if Google sent a new session
+        cookie (..PSIDTS); it also sends minor ones on every call.
+        """
+        def current():
+            return {(c.domain, c.name): c.value for c in self.jar if c.name.endswith("PSIDTS")}
+
+        before = current()
+        request = urllib.request.Request(ROTATE, b'[000,"-0000000000000000000"]',
+                                         {"Content-Type": "application/json", "Origin": "https://accounts.google.com"})
+        self.opener.open(request, timeout=60).close()
+        return before != current()
 
     def save_cookies(self):
         """Keep the cookies Google rotated, so the session lasts longer."""
@@ -96,6 +107,18 @@ class GooglePhotos:
         temporary = self.cookies_file.with_suffix(".tmp")
         self.jar.save(str(temporary), ignore_discard=True, ignore_expires=True)
         temporary.replace(self.cookies_file)
+
+
+class GooglePhotos(Session):
+    def __init__(self, cookies_file):
+        super().__init__(cookies_file)
+        page = self.opener.open(GOOGLE + "/", timeout=60).read().decode()
+        self.tokens = {}
+        for name in ("SNlM0e", "FdrFJe", "cfb2h", "Im6cmf"):
+            found = re.search(rf'"{name}":("(?:[^"\\]|\\.)*")', page)
+            if not found:
+                raise NotSignedIn("Not signed in to Google Photos: export a fresh cookies.txt")
+            self.tokens[name] = json.loads(found[1])
 
     def call(self, rpcid, args):
         query = urllib.parse.urlencode(

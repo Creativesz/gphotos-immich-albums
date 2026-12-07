@@ -1,5 +1,7 @@
+import io
 import tempfile
 import unittest
+from http.cookiejar import Cookie
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -25,8 +27,10 @@ class Case(unittest.TestCase):
         (self.data / "cookies.txt").write_text(COOKIES)
         self.mails, self.now = [], 1_000_000.0
         fakes.Google.signed_in, fakes.Immich.created = True, []
+        fakes.Session.refreshes, fakes.Session.broken = 0, False
         self.runner = service.Runner(self.data, ENV, fakes.Google, fakes.Immich,
-                                     lambda smtp, subject, body: self.mails.append(subject), lambda: self.now)
+                                     lambda smtp, subject, body: self.mails.append(subject), lambda: self.now,
+                                     fakes.Session)
         self.addCleanup(service.log.removeHandler, self.runner.messages)
 
 
@@ -111,6 +115,55 @@ class RunnerTest(Case):
         google.cookies_file, google.loaded = self.data / "cookies.txt", 0
         google.save_cookies()
         self.assertEqual((self.data / "cookies.txt").read_text(), COOKIES)
+
+
+class SessionTest(Case):
+    def test_refresh_asks_google_and_keeps_the_new_cookie(self):
+        session = sync.Session(str(self.data / "cookies.txt"))
+        sent = []
+
+        class Opener:
+            def open(self, request, timeout):
+                sent.append((request.full_url, request.get_method(), request.data,
+                             request.get_header("Content-type")))
+                session.jar.set_cookie(Cookie(0, "__Secure-1PSIDTS", "fresh", None, False, ".google.com", True, True,
+                                              "/", True, True, 2147483647, False, None, None, {}))
+                return io.BytesIO()
+
+        session.opener = Opener()
+        self.assertTrue(session.refresh())
+        session.save_cookies()
+        self.assertEqual(sent, [("https://accounts.google.com/RotateCookies", "POST",
+                                 b'[000,"-0000000000000000000"]', "application/json")])
+        self.assertIn("__Secure-1PSIDTS	fresh", (self.data / "cookies.txt").read_text())
+        self.assertFalse(session.refresh())  # Google sent the same cookie: nothing new
+
+    def test_refreshes_every_few_minutes(self):
+        for _ in range(3):
+            self.runner.keep_alive()
+        self.assertEqual(fakes.Session.refreshes, 1)
+        self.now += service.REFRESH_EVERY
+        self.runner.keep_alive()
+        self.assertEqual(fakes.Session.refreshes, 2)
+        self.assertEqual(self.runner.state.get()["refresh"], {"time": self.now, "ok": True, "renewed": self.now})
+
+    def test_a_refused_refresh_is_recorded_and_survived(self):
+        fakes.Session.broken = True
+        self.runner.keep_alive()
+        self.assertFalse(self.runner.state.get()["refresh"]["ok"])
+
+    def test_no_refresh_for_a_dead_session(self):
+        fakes.Google.signed_in = False
+        self.runner.run()
+        first = self.now
+        self.now += 3600
+        self.runner.run()
+        self.runner.keep_alive()
+        self.assertEqual(fakes.Session.refreshes, 0)
+        self.assertEqual(self.runner.state.get()["signed_out_since"], first)
+        fakes.Google.signed_in = True
+        self.runner.run()
+        self.assertNotIn("signed_out_since", self.runner.state.get())
 
 
 class WebTest(Case):
@@ -252,6 +305,14 @@ class WebTest(Case):
         self.assertEqual(self.client.get("/api/settings").json()["mail"], body)
         bad = body | {"remind_hours": 1}
         self.assertEqual(self.client.put("/api/settings/mail", json=bad, headers=HEADERS).status_code, 422)
+
+    def test_status_tells_how_old_the_cookies_are(self):
+        self.sign_in()
+        status = lambda: self.client.get("/api/status").json()["session"]
+        self.assertEqual(status(), {"uploaded": None, "refresh": None, "signed_out_since": None})
+        response = self.client.post("/api/cookies", json={"content": COOKIES}, headers=HEADERS)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(status()["uploaded"], self.now)
 
     def test_follow_renames_setting(self):
         self.sign_in()

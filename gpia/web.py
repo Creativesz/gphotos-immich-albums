@@ -239,6 +239,8 @@ def create_app(runner, account, static=None, worker=True):
             "last_run": state.get("last_run"),
             "next_run": runner.next_run or None,
             "messages": list(runner.messages.lines)[::-1],
+            "session": {"uploaded": runner.settings.get().get("cookies_uploaded"),
+                        "refresh": state.get("refresh"), "signed_out_since": state.get("signed_out_since")},
         }
 
     @api.post("/run")
@@ -358,6 +360,8 @@ def create_app(runner, account, static=None, worker=True):
             raise HTTPException(400, str(error)[:300]) from None
         finally:
             path.unlink(missing_ok=True)
+        runner.settings.update(lambda s: s.update(cookies_uploaded=runner.clock()))
+        runner.next_refresh = 0.0
         runner.request("sync")
         return {}
 
