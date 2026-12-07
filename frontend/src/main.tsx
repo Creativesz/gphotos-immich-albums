@@ -7,6 +7,7 @@ import { Dashboard } from "./Dashboard";
 import { Setup } from "./Setup";
 import { SettingsPage } from "./Settings";
 import { StatusPage } from "./StatusPage";
+import { ThemeButton } from "./Theme";
 import "./style.css";
 
 const PAGES = ["status", "dashboard", "albums", "settings"] as const;
@@ -26,6 +27,7 @@ function Login({ done }: { done: () => void }) {
         api("/login", "POST", { username, password }).then(done, (e: Error) => setError(e.message));
       }}
     >
+      <ThemeButton className="theme-corner" />
       <h1><Brand /></h1>
       <label>
         User name
@@ -97,7 +99,10 @@ function App() {
         <div className="wrap">
           <div className="bar">
             <Brand />
-            <button onClick={() => api("/logout", "POST").then(() => setSignedIn(false))}>Sign out</button>
+            <div className="row">
+              <ThemeButton />
+              <button onClick={() => api("/logout", "POST").then(() => setSignedIn(false))}>Sign out</button>
+            </div>
           </div>
           <nav>
             {PAGES.map((p) => (

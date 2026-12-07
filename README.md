@@ -45,6 +45,7 @@ It does **not** copy photos.
 - Preview a run without changing anything
 - Optionally follows album renames
 - E-mail alerts you can switch on or off: choose what triggers them, how often to remind, and an optional summary
+- Light and dark mode: follows your system, or pick one with the button
 - Add-only: never uploads or deletes anything
 
 | Dashboard | Albums | Settings |

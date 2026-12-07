@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, Settings } from "./api";
 import { Brand } from "./Brand";
 import { CookiesForm, ImmichForm, MailForm, ScheduleForm } from "./Settings";
+import { ThemeButton } from "./Theme";
 
 const STEPS = ["Account", "Immich", "Behaviour", "Cookies", "E-mail"];
 
@@ -51,6 +52,7 @@ export function Setup({ needsAccount, accountCreated, done }: {
 
   return (
     <main className="setup">
+      <ThemeButton className="theme-corner" />
       <h1><Brand /></h1>
       <p className="muted">Five short steps and your albums start syncing.</p>
       <ol className="steps">

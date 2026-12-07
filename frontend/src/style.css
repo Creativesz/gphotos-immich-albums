@@ -1,18 +1,15 @@
 /* Cyanotype blue: the colour of an early photo print. */
 :root {
-  --bg: #eef1f7; --surface: #fff; --field: #fff; --text: #17233b; --muted: #566079; --line: #d8deea;
-  --band: #1c3578; --accent: #2a49b8; --on-accent: #fff; --series: #257de0; --critical: #dc3c3d;
-  --good: #1d7a4a; --bad: #b3261e; --busy: #8a5a00;
   color-scheme: light dark;
+  --bg: light-dark(#eef1f7, #0f1628); --surface: light-dark(#fff, #18213a); --field: light-dark(#fff, #111a30);
+  --text: light-dark(#17233b, #e8ecf6); --muted: light-dark(#566079, #9eabc6); --line: light-dark(#d8deea, #2c3756);
+  --band: light-dark(#1c3578, #16265a); --accent: light-dark(#2a49b8, #8fb0ff);
+  --on-accent: light-dark(#fff, #0f1628); --series: light-dark(#257de0, #338ced); --critical: #dc3c3d;
+  --good: light-dark(#1d7a4a, #6fd39a); --bad: light-dark(#b3261e, #ff8f86); --busy: light-dark(#8a5a00, #f0c060);
   font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1628; --surface: #18213a; --field: #111a30; --text: #e8ecf6; --muted: #9eabc6; --line: #2c3756;
-    --band: #16265a; --accent: #8fb0ff; --on-accent: #0f1628; --series: #338ced;
-    --good: #6fd39a; --bad: #ff8f86; --busy: #f0c060;
-  }
-}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
 h1 { font-size: 1.35rem; letter-spacing: -.01em; }
@@ -25,6 +22,9 @@ a { color: var(--accent); }
 .brand { display: inline-flex; align-items: center; gap: .65rem; font-size: 1.15rem; font-weight: 650; letter-spacing: -.01em; }
 .top .brand img { border-radius: 9px; box-shadow: 0 0 0 1px rgb(255 255 255 / .25); }
 .top button { background: transparent; border-color: rgb(255 255 255 / .35); color: #fff; }
+button svg { display: block; margin: .22rem 0; }
+.top .row { flex-wrap: nowrap; }
+.theme-corner { position: fixed; top: 1rem; right: 1rem; }
 nav { display: flex; gap: .25rem; overflow-x: auto; }
 nav a { color: rgb(255 255 255 / .78); text-decoration: none; padding: .55rem .9rem; border-radius: 8px 8px 0 0; }
 nav a:hover { color: #fff; }
@@ -108,7 +108,7 @@ legend { font-weight: 550; margin-bottom: .5rem; padding: 0; }
 
 .login { max-width: 23rem; margin: 12vh auto; padding: 1.75rem; }
 .login .brand { margin-bottom: 1.25rem; }
-.login button { width: 100%; }
+.login button.primary { width: 100%; }
 .setup { margin-top: 2rem; max-width: 42rem; }
 .setup .section { display: block; }
 .setup .section > h2 { margin-bottom: .75rem; }
