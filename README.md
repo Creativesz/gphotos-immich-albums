@@ -1,9 +1,15 @@
 # <img src="frontend/public/icon.svg" width="40" align="top" alt=""> GPhotos Immich Albums
 
-**Organise in Google Photos, get the same albums in [Immich](https://immich.app).**
+**Sync your Google Photos albums to [Immich](https://immich.app): organise once, get the same albums in both.**
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Immich 3.x](https://img.shields.io/badge/Immich-3.x-4250af)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ed)
+![Self-hosted](https://img.shields.io/badge/self--hosted-yes-success)
 
 Add a photo to an album in Google Photos and this tool adds the same file to the album with the same name in
-Immich, creating the album if needed. Private albums included. You set it up and watch it in your browser.
+Immich, creating the album if needed. Private albums included. It is a self-hosted Docker container that you set
+up and watch in your browser.
 
 It is meant for people who already have their photos in Immich (for example as a backup of Google Photos).
 It does **not** copy photos.
@@ -28,6 +34,7 @@ It does **not** copy photos.
 - [Security](#security)
 - [Limitations](#limitations)
 - [Development](#development)
+- [Contributing](#contributing)
 
 ## Features
 
@@ -225,7 +232,7 @@ Start with the **Status** page or `docker compose logs --tail 50`.
 | Message or symptom | What to do |
 |---|---|
 | Container keeps restarting | look at the log; most often `./data` is not owned by `PUID` |
-| `Not signed in to Google Photos` | the cookies expired: upload new ones (step 7) |
+| `Not signed in to Google Photos` | the cookies expired: export new ones (step 3) and upload them under **Settings** |
 | `HTTP 403 ... Missing required permission` | add that permission to the API key |
 | Few files found | the files in Immich differ from those in Google Photos, see below |
 | `Permission denied` on `/data` | set `PUID`/`PGID` to the owner of `./data` |
@@ -242,7 +249,7 @@ Start with the **Status** page or `docker compose logs --tail 50`.
 - The container runs read-only, without extra capabilities. It uses host networking to reach an Immich that
   listens on localhost.
 
-Found a vulnerability? Open an issue without details and ask for a private way to report it.
+Found a vulnerability? Report it privately, see the [security policy](SECURITY.md).
 
 ## Limitations
 
@@ -264,6 +271,11 @@ python -m tests.demo      # web page with fake data, login in tests/demo.py (--s
 
 `gpia/sync.py` talks to Google and Immich, `gpia/service.py` schedules and alerts, `gpia/web.py` is the API,
 `frontend/` the React app.
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md).
 
 ## Credits and licence
 

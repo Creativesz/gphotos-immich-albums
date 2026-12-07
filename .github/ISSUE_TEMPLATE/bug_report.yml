@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        **Never post your cookies file, API key or passwords.** Remove album names and addresses from logs and
+        screenshots.
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    attributes:
+      label: Log
+      description: Output of `docker compose logs --tail 50`, or the messages on the Status page.
+      render: text
+  - type: input
+    attributes:
+      label: Immich version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version of this tool
+      description: Output of `git log -1 --format=%h`
