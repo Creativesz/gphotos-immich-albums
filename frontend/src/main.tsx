@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, Status, whenSignedOut } from "./api";
 import { Albums } from "./Albums";
+import { Brand, NAME } from "./Brand";
 import { Dashboard } from "./Dashboard";
 import { Setup } from "./Setup";
 import { SettingsPage } from "./Settings";
@@ -10,6 +11,7 @@ import "./style.css";
 
 const PAGES = ["status", "dashboard", "albums", "settings"] as const;
 type Page = (typeof PAGES)[number];
+const label = (p: Page) => p[0].toUpperCase() + p.slice(1);
 const pageFromHash = (): Page => PAGES.find((p) => "#" + p === location.hash) ?? "status";
 
 function Login({ done }: { done: () => void }) {
@@ -18,13 +20,13 @@ function Login({ done }: { done: () => void }) {
   const [error, setError] = useState("");
   return (
     <form
-      className="card login"
+      className="panel login"
       onSubmit={(event) => {
         event.preventDefault();
         api("/login", "POST", { username, password }).then(done, (e: Error) => setError(e.message));
       }}
     >
-      <h1>gphotos-immich-albums</h1>
+      <h1><Brand /></h1>
       <label>
         User name
         <input autoComplete="username" autoFocus required value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -55,6 +57,10 @@ function App() {
   }, []);
 
   useEffect(() => {
+    document.title = signedIn ? `${label(page)} | ${NAME}` : NAME;
+  }, [page, signedIn]);
+
+  useEffect(() => {
     whenSignedOut(() => setSignedIn(false));
     const onHash = () => setPage(pageFromHash());
     addEventListener("hashchange", onHash);
@@ -83,27 +89,27 @@ function App() {
     );
   }
   if (signedIn === false) return <Login done={() => setSignedIn(true)} />;
-  if (!status) return <p className="card">{offline ? "Cannot reach the server." : "Loading…"}</p>;
+  if (!status) return <p className="panel">{offline ? "Cannot reach the server." : "Loading…"}</p>;
 
   return (
     <>
-      <header>
-        <h1>gphotos-immich-albums</h1>
-        <nav>
-          {PAGES.map((p) => (
-            <a key={p} href={"#" + p} aria-current={p === page ? "page" : undefined}>
-              {p[0].toUpperCase() + p.slice(1)}
-            </a>
-          ))}
-          <button className="link" onClick={() => api("/logout", "POST").then(() => setSignedIn(false))}>
-            Sign out
-          </button>
-        </nav>
+      <header className="top">
+        <div className="wrap">
+          <div className="bar">
+            <Brand />
+            <button onClick={() => api("/logout", "POST").then(() => setSignedIn(false))}>Sign out</button>
+          </div>
+          <nav>
+            {PAGES.map((p) => (
+              <a key={p} href={"#" + p} aria-current={p === page ? "page" : undefined}>{label(p)}</a>
+            ))}
+          </nav>
+        </div>
       </header>
       <main>
-        {offline && <p role="alert" className="card bad">Cannot reach the server.</p>}
+        {offline && <p role="alert" className="panel bad">Cannot reach the server.</p>}
         {!status.configured && page !== "settings" && (
-          <p className="card">Almost there: fill in Immich and upload your cookies on the <a href="#settings">Settings</a> page.</p>
+          <p className="panel">Almost there: fill in Immich and upload your cookies on the <a href="#settings">Settings</a> page.</p>
         )}
         {page === "status" && <StatusPage status={status} refresh={refresh} />}
         {page === "dashboard" && <Dashboard running={status.running} />}

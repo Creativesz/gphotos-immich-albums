@@ -9,8 +9,8 @@ export function Albums({ running }: { running: string | null }) {
   const load = () => api<Album[]>("/albums").then(setAlbums, (e: Error) => setError(e.message));
   useEffect(() => { load(); }, [running]);
 
-  if (!albums) return <p className="card">{error || "Loading…"}</p>;
-  if (!albums.length) return <p className="card">No albums yet. They appear after the first run.</p>;
+  if (!albums) return <p className="panel">{error || "Loading…"}</p>;
+  if (!albums.length) return <p className="panel">No albums yet. They appear after the first run.</p>;
 
   const shown = albums
     .filter((a) => a.title.toLowerCase().includes(search.toLowerCase()))
@@ -23,7 +23,7 @@ export function Albums({ running }: { running: string | null }) {
   };
 
   return (
-    <section className="card">
+    <section className="panel">
       <h2>Albums ({albums.filter((a) => a.enabled).length} of {albums.length} synchronised)</h2>
       <label>
         Search
@@ -45,6 +45,7 @@ export function Albums({ running }: { running: string | null }) {
             <span className={a.error ? "bad" : "muted"}>
               {a.error ?? (!a.enabled ? "skipped" : a.found == null ? "not checked yet" : `${a.found} of ${a.total} found`)}
             </span>
+            {a.enabled && !!a.total && <meter min={0} max={a.total} value={a.found ?? 0} aria-hidden="true" />}
           </li>
         ))}
       </ul>

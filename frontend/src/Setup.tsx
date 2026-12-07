@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, Settings } from "./api";
+import { Brand } from "./Brand";
 import { CookiesForm, ImmichForm, MailForm, ScheduleForm } from "./Settings";
 
 const STEPS = ["Account", "Immich", "Behaviour", "Cookies", "E-mail"];
@@ -10,7 +11,7 @@ function AccountStep({ done }: { done: () => void }) {
   const [repeat, setRepeat] = useState("");
   const [error, setError] = useState("");
   return (
-    <form className="card" onSubmit={(e) => {
+    <form className="panel" onSubmit={(e) => {
       e.preventDefault();
       if (password !== repeat) return setError("The passwords differ");
       api("/setup", "POST", { username, password }).then(done, (x: Error) => setError(x.message));
@@ -50,12 +51,13 @@ export function Setup({ needsAccount, accountCreated, done }: {
 
   return (
     <main className="setup">
-      <h1>Set up gphotos-immich-albums</h1>
+      <h1><Brand /></h1>
+      <p className="muted">Five short steps and your albums start syncing.</p>
       <ol className="steps">
         {STEPS.map((name, i) => <li key={name} aria-current={i === step ? "step" : undefined}>{name}</li>)}
       </ol>
       {step === 0 && <AccountStep done={() => { accountCreated(); setStep(1); }} />}
-      {step > 0 && !settings && <p className="card">{error || "Loading…"}</p>}
+      {step > 0 && !settings && <p className="panel">{error || "Loading…"}</p>}
       {settings && step === 1 && <ImmichForm settings={settings} reload={load} />}
       {settings && step === 2 && <ScheduleForm settings={settings} reload={load} />}
       {settings && step === 3 && <CookiesForm settings={settings} reload={load} />}

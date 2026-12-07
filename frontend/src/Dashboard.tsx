@@ -30,7 +30,7 @@ function Chart({ title, days, value, unit = "", tone = "series" }: {
   const max = Math.max(1, ...days.map(value));
   const total = days.reduce((t, d) => t + value(d), 0);
   return (
-    <section className="card">
+    <section className="panel">
       <h2>{title}</h2>
       <p className="muted readout">
         {picked ? `${picked.label}: ${value(picked)}${unit}` : total ? `Highest day: ${max}${unit}` : "Nothing in the last 30 days"}
@@ -53,8 +53,8 @@ export function Dashboard({ running }: { running: string | null }) {
   const [error, setError] = useState("");
   useEffect(() => { api<RunRecord[]>("/history").then(setRuns, (e: Error) => setError(e.message)); }, [running]);
 
-  if (!runs) return <p className="card">{error || "Loading…"}</p>;
-  if (!runs.length) return <p className="card">No runs recorded yet. The dashboard fills from the next run.</p>;
+  if (!runs) return <p className="panel">{error || "Loading…"}</p>;
+  if (!runs.length) return <p className="panel">No runs recorded yet. The dashboard fills from the next run.</p>;
 
   const days = perDay(runs);
   const week = days.slice(-7);
@@ -70,14 +70,14 @@ export function Dashboard({ running }: { running: string | null }) {
     <>
       <dl className="tiles">
         {tiles.map(([label, number]) => (
-          <div key={label} className="card"><dt className="muted">{label}</dt><dd>{number}</dd></div>
+          <div key={label}><dt className="muted">{label}</dt><dd>{number}</dd></div>
         ))}
       </dl>
       <Chart title="Photos added per day" days={days} value={(d) => d.added} />
       <Chart title="Albums created or renamed per day" days={days} value={(d) => d.albums} />
       <Chart title="Failed runs per day" days={days} value={(d) => d.failed} tone="critical" />
       <Chart title="Average run duration per day" days={days} value={(d) => d.duration} unit=" s" />
-      <section className="card">
+      <section className="panel">
         <h2>Latest runs</h2>
         <div className="scroll">
           <table>

@@ -328,7 +328,7 @@ def create_app(runner, account, static=None, worker=True):
     def test_smtp(body: SmtpSettings):
         smtp = smtp_from(body)
         try:
-            runner.send(smtp, "Test from gphotos-immich-albums", "Mail notifications work.")
+            runner.send(smtp, "Test from GPhotos Immich Albums", "Mail notifications work.")
         except Exception as error:
             raise HTTPException(400, f"Sending failed: {str(error)[:200]}") from None
         return {}

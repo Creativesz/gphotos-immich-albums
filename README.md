@@ -1,4 +1,4 @@
-# gphotos-immich-albums
+# <img src="frontend/public/icon.svg" width="40" align="top" alt=""> GPhotos Immich Albums
 
 **Organise in Google Photos, get the same albums in [Immich](https://immich.app).**
 

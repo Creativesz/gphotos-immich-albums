@@ -7,10 +7,12 @@ function Section({ title, result, onSubmit, children }: {
   title: string; result?: Result; onSubmit?: (e: FormEvent) => void; children: ReactNode;
 }) {
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); onSubmit?.(e); }}>
+    <form className="panel section" onSubmit={(e) => { e.preventDefault(); onSubmit?.(e); }}>
       <h2>{title}</h2>
-      {children}
-      <p role="status" className={result?.ok === false ? "bad" : "good"}>{result?.text}</p>
+      <div>
+        {children}
+        <p role="status" className={result?.ok === false ? "bad" : "good"}>{result?.text}</p>
+      </div>
     </form>
   );
 }
@@ -32,7 +34,7 @@ export function SettingsPage() {
   const [error, setError] = useState("");
   const load = () => api<Settings>("/settings").then(setSettings, (e: Error) => setError(e.message));
   useEffect(() => { load(); }, []);
-  if (!settings) return <p className="card">{error || "Loading…"}</p>;
+  if (!settings) return <p className="panel">{error || "Loading…"}</p>;
   return (
     <>
       <ImmichForm settings={settings} reload={load} />
