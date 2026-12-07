@@ -197,6 +197,12 @@ class WebTest(Case):
         self.runner.run()
         self.assertEqual([r["ok"] for r in self.client.get("/api/history").json()], [False])
 
+    def test_connection_test_passes_against_a_working_immich(self):
+        self.sign_in()
+        body = {"url": "http://immich.test", "api_key": ""}
+        response = self.client.post("/api/settings/immich/test", json=body, headers=HEADERS)
+        self.assertEqual(response.status_code, 200, response.text)
+
     def test_follow_renames_setting(self):
         self.sign_in()
         body = {"interval_minutes": 60, "include_new": True, "follow_renames": True}

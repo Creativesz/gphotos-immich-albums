@@ -54,4 +54,6 @@ class Immich:
         return len(asset_ids)
 
     def request(self, method, path, body=None):
+        if path == "/assets/bulk-upload-check" and not body["assets"]:
+            raise RuntimeError("HTTP 500 Failed to check bulk upload")  # what Immich 3.4.2 does
         return {}

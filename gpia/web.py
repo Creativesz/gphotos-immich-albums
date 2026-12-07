@@ -288,7 +288,7 @@ def create_app(runner, account, static=None, worker=True):
         try:
             immich = runner.immich(url, key)
             immich.albums()  # needs album.read
-            immich.request("POST", "/assets/bulk-upload-check", {"assets": []})  # needs asset.upload
+            immich.find(["0" * 40])  # needs asset.upload; Immich answers HTTP 500 to an empty list
         except Exception as error:
             raise HTTPException(400, str(error)[:300]) from None
         return {}
