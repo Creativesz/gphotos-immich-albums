@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from gpia import account, service, sync, web
+from gpia import account, service, store, sync, web
 from tests import fakes
 
 PASSWORD = "test-password-123"
@@ -53,11 +53,51 @@ class RunnerTest(Case):
         fakes.Google.signed_in = False
         self.runner.run()
         self.runner.run()
-        self.now += service.REMIND_EVERY
+        self.now += 24 * 3600
         self.runner.run()
         fakes.Google.signed_in = True
         self.runner.run()
         self.assertEqual(self.mails, ["Google Photos sync is not working"] * 2 + ["Google Photos sync works again"])
+
+    def options(self, **changes):
+        self.runner.settings.update(lambda s: s.update(smtp=SMTP, mail={**store.DEFAULT_MAIL, **changes}))
+
+    def failing_runs(self, hours_between, runs=3):
+        fakes.Google.signed_in = False
+        for _ in range(runs):
+            self.runner.run()
+            self.now += hours_between * 3600
+
+    def test_mail_switched_off_sends_nothing(self):
+        self.options(enabled=False, summary="daily")
+        self.failing_runs(48)
+        self.assertEqual(self.mails, [])
+
+    def test_unwanted_kinds_are_not_mailed(self):
+        self.options(cookies=False, recovery=False)
+        self.failing_runs(48)
+        self.assertEqual(self.mails, [])
+        self.options(recovery=False)
+        self.failing_runs(1, runs=1)
+        fakes.Google.signed_in = True
+        self.runner.run()
+        self.assertEqual(self.mails, ["Google Photos sync is not working"])
+
+    def test_reminder_frequency(self):
+        self.options(remind_hours=0)
+        self.failing_runs(48)
+        self.assertEqual(len(self.mails), 1)
+        self.mails.clear()
+        self.options(remind_hours=6)
+        self.failing_runs(3, runs=4)
+        self.assertEqual(len(self.mails), 2)
+
+    def test_summary_once_per_period(self):
+        self.options(summary="daily")
+        for _ in range(4):
+            self.runner.run()
+            self.now += 13 * 3600
+        self.assertEqual(self.mails, ["Google Photos sync summary"])
 
     def test_broken_mail_does_not_break_the_run(self):
         self.runner.settings.update(lambda s: s.update(smtp=SMTP))
@@ -202,6 +242,16 @@ class WebTest(Case):
         body = {"url": "http://immich.test", "api_key": ""}
         response = self.client.post("/api/settings/immich/test", json=body, headers=HEADERS)
         self.assertEqual(response.status_code, 200, response.text)
+
+    def test_mail_options(self):
+        self.sign_in()
+        self.assertTrue(self.client.get("/api/settings").json()["mail"]["enabled"])
+        body = {"enabled": False, "cookies": True, "errors": False, "recovery": True, "remind_hours": 168,
+                "summary": "weekly"}
+        self.assertEqual(self.client.put("/api/settings/mail", json=body, headers=HEADERS).status_code, 200)
+        self.assertEqual(self.client.get("/api/settings").json()["mail"], body)
+        bad = body | {"remind_hours": 1}
+        self.assertEqual(self.client.put("/api/settings/mail", json=bad, headers=HEADERS).status_code, 422)
 
     def test_follow_renames_setting(self):
         self.sign_in()

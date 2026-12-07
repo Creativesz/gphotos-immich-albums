@@ -1,9 +1,27 @@
 import { useEffect, useState } from "react";
 import { Album, api } from "./api";
 
+const byName = (a: Album, b: Album) => a.title.localeCompare(b.title);
+/** Share of files found; null for skipped or unchecked albums, which sort last. */
+const ratio = (a: Album) => (a.enabled && a.total ? (a.found ?? 0) / a.total : null);
+const byRatio = (direction: 1 | -1) => (a: Album, b: Album) => {
+  const x = ratio(a), y = ratio(b);
+  if (x === null || y === null) return Number(x === null) - Number(y === null) || byName(a, b);
+  return (x - y) * direction || byName(a, b);
+};
+const SORTS = {
+  name: { label: "Name (A to Z)", order: byName },
+  "name-desc": { label: "Name (Z to A)", order: (a: Album, b: Album) => byName(b, a) },
+  selected: { label: "Selected first", order: (a: Album, b: Album) => Number(b.enabled) - Number(a.enabled) || byName(a, b) },
+  unselected: { label: "Skipped first", order: (a: Album, b: Album) => Number(a.enabled) - Number(b.enabled) || byName(a, b) },
+  "ratio-low": { label: "Found: lowest share first", order: byRatio(1) },
+  "ratio-high": { label: "Found: highest share first", order: byRatio(-1) },
+};
+
 export function Albums({ running }: { running: string | null }) {
   const [albums, setAlbums] = useState<Album[]>();
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<keyof typeof SORTS>("name");
   const [error, setError] = useState("");
 
   const load = () => api<Album[]>("/albums").then(setAlbums, (e: Error) => setError(e.message));
@@ -14,7 +32,7 @@ export function Albums({ running }: { running: string | null }) {
 
   const shown = albums
     .filter((a) => a.title.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => a.title.localeCompare(b.title));
+    .sort(SORTS[sort].order);
 
   const set = (keys: string[], enabled: boolean) => {
     setError("");
@@ -25,10 +43,18 @@ export function Albums({ running }: { running: string | null }) {
   return (
     <section className="panel">
       <h2>Albums ({albums.filter((a) => a.enabled).length} of {albums.length} synchronised)</h2>
-      <label>
-        Search
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </label>
+      <div className="filters">
+        <label>
+          Search
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        <label>
+          Sort by
+          <select value={sort} onChange={(e) => setSort(e.target.value as keyof typeof SORTS)}>
+            {Object.entries(SORTS).map(([key, s]) => <option key={key} value={key}>{s.label}</option>)}
+          </select>
+        </label>
+      </div>
       <div className="row">
         <button onClick={() => set(shown.map((a) => a.key), true)}>Turn on all shown</button>
         <button onClick={() => set(shown.map((a) => a.key), false)}>Turn off all shown</button>

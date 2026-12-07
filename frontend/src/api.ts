@@ -35,6 +35,14 @@ export type Smtp = {
   sender: string;
   recipient: string;
 };
+export type MailOptions = {
+  enabled: boolean;
+  cookies: boolean;
+  errors: boolean;
+  recovery: boolean;
+  remind_hours: number;
+  summary: "off" | "daily" | "weekly";
+};
 export type Settings = {
   immich_url: string;
   has_api_key: boolean;
@@ -42,6 +50,7 @@ export type Settings = {
   include_new: boolean;
   follow_renames: boolean;
   smtp: Smtp & { has_password: boolean };
+  mail: MailOptions;
   has_cookies: boolean;
   username: string;
 };

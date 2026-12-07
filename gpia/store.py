@@ -9,6 +9,14 @@ from pathlib import Path
 DEFAULT_SMTP = {"host": "", "port": 587, "security": "starttls", "username": "", "password": "",
                 "sender": "", "recipient": ""}
 
+# remind_hours 0: mail a problem once
+DEFAULT_MAIL = {"enabled": True, "cookies": True, "errors": True, "recovery": True, "remind_hours": 24,
+                "summary": "off"}
+
+
+def mail_options(settings):
+    return {**DEFAULT_MAIL, **settings.get("mail", {})}
+
 
 def write_private(path, text):
     temporary = path.with_name(path.name + ".new")

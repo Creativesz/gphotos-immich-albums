@@ -10,7 +10,7 @@ from pathlib import Path
 from . import notify, store, sync
 
 FULL_EVERY = 24 * 3600
-REMIND_EVERY = 24 * 3600
+SUMMARY_EVERY = {"daily": 24 * 3600, "weekly": 7 * 24 * 3600}
 KEEP_HISTORY = 90 * 24 * 3600
 log = logging.getLogger("sync")
 
@@ -117,7 +117,8 @@ class Runner:
         if not preview:
             state["last_run"] = {"time": started, "ok": error is None, "error": error, "signed_out": signed_out}
             self.record(started, error, failures, stats)
-            self.report(state, settings["smtp"])
+            self.report(state, settings["smtp"], store.mail_options(settings))
+            self.summarise(state, settings["smtp"], store.mail_options(settings))
         self.state.update(lambda data: (data.clear(), data.update(state)))
         self.running = None
 
@@ -138,22 +139,45 @@ class Runner:
             self.settings.update(remember)
         return self.settings.get()["albums"][key]
 
-    def report(self, state, smtp):
-        """Mail when syncing breaks (and daily until fixed), and once when it works again."""
+    def report(self, state, smtp, options):
+        """Mail about a broken sync (repeated as chosen) and once when it works again."""
         run = state["last_run"]
         alert = state.setdefault("alert", {"failed_runs": 0, "mailed": 0})
         if run["ok"]:
-            if alert["mailed"]:
+            if alert["mailed"] and options["enabled"] and options["recovery"]:
                 self.mail(smtp, "Google Photos sync works again", "The last run succeeded.")
-            alert.update(failed_runs=0, mailed=0)
+            alert.update(failed_runs=0, mailed=0, kind=None)
             self.beat()
             return
         alert["failed_runs"] += 1
-        urgent = run["signed_out"] or alert["failed_runs"] >= 2
-        if urgent and self.clock() - alert["mailed"] >= REMIND_EVERY:
+        kind = "cookies" if run["signed_out"] else "errors"
+        # other errors are often temporary, so those wait for a second failed run
+        if not (options["enabled"] and options[kind]) or (kind == "errors" and alert["failed_runs"] < 2):
+            return
+        repeat = options["remind_hours"] * 3600
+        new_problem = not alert["mailed"] or alert.get("kind", kind) != kind
+        if new_problem or (repeat and self.clock() - alert["mailed"] >= repeat):
             advice = "Upload new cookies on the Settings page." if run["signed_out"] else "See the Status page."
             if self.mail(smtp, "Google Photos sync is not working", f"{run['error']}\n\n{advice}"):
-                alert["mailed"] = self.clock()
+                alert.update(mailed=self.clock(), kind=kind)
+
+    def summarise(self, state, smtp, options):
+        """A daily or weekly overview, sent by the first run after the period ends."""
+        period = SUMMARY_EVERY.get(options["summary"])
+        if not (options["enabled"] and period):
+            state.pop("summary_since", None)
+            return
+        since = state.setdefault("summary_since", state["last_run"]["time"])
+        if self.clock() - since < period:
+            return
+        runs = [r for r in self.history.get()["runs"] if r["time"] >= since]
+        total = {k: sum(r[k] for r in runs) for k in ("added", "created", "renamed")}
+        body = (f"Runs: {len(runs)}, of which failed: {sum(not r['ok'] for r in runs)}\n"
+                f"Photos added to albums: {total['added']}\n"
+                f"Albums created: {total['created']}\n"
+                f"Albums renamed: {total['renamed']}")
+        if self.mail(smtp, "Google Photos sync summary", body):
+            state["summary_since"] = self.clock()
 
     def mail(self, smtp, subject, body):
         if not (smtp["host"] and smtp["recipient"]):

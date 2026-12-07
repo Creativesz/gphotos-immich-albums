@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { api, Settings, Smtp } from "./api";
+import { api, MailOptions, Settings, Smtp } from "./api";
 
 type Result = { ok: boolean; text: string };
 
@@ -140,8 +140,15 @@ export function MailForm({ settings, reload }: Props) {
   const { has_password, ...saved } = settings.smtp;
   const [smtp, setSmtp] = useState<Smtp>(saved);
   const [password, setPassword] = useState("");
+  const [options, setOptions] = useState<MailOptions>(settings.mail);
   const [result, act] = useAction();
   const body = { ...smtp, password };
+  const option = (name: "cookies" | "errors" | "recovery", label: string) => (
+    <label className="check">
+      <input type="checkbox" checked={options[name]} onChange={(e) => setOptions({ ...options, [name]: e.target.checked })} />
+      <span>{label}</span>
+    </label>
+  );
   const text = (name: "host" | "username" | "sender" | "recipient", label: string, type = "text", required = false) => (
     <label>
       {label}
@@ -149,9 +156,41 @@ export function MailForm({ settings, reload }: Props) {
     </label>
   );
   return (
-    <Section title="E-mail when it stops working" result={result}
-      onSubmit={() => act("Saved.", () => api("/settings/smtp", "PUT", body).then(() => { setPassword(""); return reload(); }))}>
-      <p className="muted">You get a message when syncing fails, a daily reminder, and one when it works again. Clear the server to turn this off.</p>
+    <Section title="E-mail" result={result}
+      onSubmit={() => act("Saved.", () => api("/settings/smtp", "PUT", body)
+        .then(() => api("/settings/mail", "PUT", options))
+        .then(() => { setPassword(""); return reload(); }))}>
+      <label className="check switch">
+        <input type="checkbox" role="switch" checked={options.enabled}
+          onChange={(e) => setOptions({ ...options, enabled: e.target.checked })} />
+        <span>Send e-mail</span>
+      </label>
+      {!options.enabled && <p className="muted">No messages are sent. Your mail settings are kept.</p>}
+      <div hidden={!options.enabled}>
+      <fieldset>
+        <legend>Send a message when</legend>
+        {option("cookies", "the Google cookies have expired")}
+        {option("errors", "syncing fails twice in a row for another reason")}
+        {option("recovery", "it works again after a problem")}
+      </fieldset>
+      <label>
+        While a problem lasts
+        <select value={options.remind_hours} onChange={(e) => setOptions({ ...options, remind_hours: Number(e.target.value) })}>
+          <option value={0}>tell me once</option>
+          <option value={6}>remind me every 6 hours</option>
+          <option value={24}>remind me every day</option>
+          <option value={72}>remind me every 3 days</option>
+          <option value={168}>remind me every week</option>
+        </select>
+      </label>
+      <label>
+        Summary of what was added
+        <select value={options.summary} onChange={(e) => setOptions({ ...options, summary: e.target.value as MailOptions["summary"] })}>
+          <option value="off">never</option>
+          <option value="daily">every day</option>
+          <option value="weekly">every week</option>
+        </select>
+      </label>
       {text("host", "SMTP server")}
       <label>
         Security
@@ -173,11 +212,14 @@ export function MailForm({ settings, reload }: Props) {
       </label>
       {text("sender", "From (empty: the user name)", "email")}
       {text("recipient", "Send to", "email")}
+      </div>
       <div className="row">
         <button className="primary">Save</button>
-        <button type="button" onClick={() => act("Test message sent.", () => api("/settings/smtp/test", "POST", body))}>
-          Send test message
-        </button>
+        {options.enabled && (
+          <button type="button" onClick={() => act("Test message sent.", () => api("/settings/smtp/test", "POST", body))}>
+            Send test message
+          </button>
+        )}
       </div>
     </Section>
   );

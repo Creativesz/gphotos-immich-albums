@@ -37,7 +37,7 @@ It does **not** copy photos.
 - Choose per album what is synchronised
 - Preview a run without changing anything
 - Optionally follows album renames
-- E-mail when it stops working, with a daily reminder
+- E-mail alerts you can switch on or off: choose what triggers them, how often to remind, and an optional summary
 - Add-only: never uploads or deletes anything
 
 | Dashboard | Albums | Settings |
@@ -170,7 +170,10 @@ If you can, add a second barrier such as a VPN or your proxy's own authenticatio
 | Check for changes | every hour | 15 minutes to once a day |
 | Synchronise new albums automatically | on | off: new albums wait until you tick them |
 | Rename the Immich album... | off | follow renames, see below |
-| E-mail | off | mail when syncing breaks and when it recovers |
+| E-mail: send | on once a server is filled in | switch all messages off without losing the settings |
+| E-mail: when | expired cookies, repeated errors, recovery | pick any of these |
+| E-mail: reminder | every day | once, every 6 hours, day, 3 days or week |
+| E-mail: summary | never | daily or weekly overview of what was added |
 | Login | set in the wizard | change the user name or password |
 
 Variables in `.env`:

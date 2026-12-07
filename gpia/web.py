@@ -67,6 +67,15 @@ class SmtpSettings(Body):
     recipient: str = Field(max_length=200)
 
 
+class MailOptions(Body):
+    enabled: bool
+    cookies: bool
+    errors: bool
+    recovery: bool
+    remind_hours: Literal[0, 6, 24, 72, 168]
+    summary: Literal["off", "daily", "weekly"]
+
+
 class AlbumChoice(Body):
     keys: list[str] = Field(max_length=5000)
     enabled: bool
@@ -268,6 +277,7 @@ def create_app(runner, account, static=None, worker=True):
             "include_new": settings["include_new"],
             "follow_renames": settings.get("follow_renames", False),
             "smtp": {k: v for k, v in smtp.items() if k != "password"} | {"has_password": bool(smtp["password"])},
+            "mail": store.mail_options(settings),
             "has_cookies": runner.cookies_file.exists(),
             "username": account.username(),
         }
@@ -322,6 +332,11 @@ def create_app(runner, account, static=None, worker=True):
     def save_smtp(body: SmtpSettings):
         smtp = smtp_from(body) if body.host else dict(store.DEFAULT_SMTP)
         runner.settings.update(lambda s: s.update(smtp=smtp))
+        return {}
+
+    @api.put("/settings/mail")
+    def save_mail(body: MailOptions):
+        runner.settings.update(lambda s: s.update(mail=body.model_dump()))
         return {}
 
     @api.post("/settings/smtp/test")
