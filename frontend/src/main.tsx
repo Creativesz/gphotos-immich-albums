@@ -2,15 +2,18 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, Status, whenSignedOut } from "./api";
 import { Albums } from "./Albums";
+import { Dashboard } from "./Dashboard";
+import { Setup } from "./Setup";
 import { SettingsPage } from "./Settings";
 import { StatusPage } from "./StatusPage";
 import "./style.css";
 
-const PAGES = ["status", "albums", "settings"] as const;
+const PAGES = ["status", "dashboard", "albums", "settings"] as const;
 type Page = (typeof PAGES)[number];
 const pageFromHash = (): Page => PAGES.find((p) => "#" + p === location.hash) ?? "status";
 
 function Login({ done }: { done: () => void }) {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
@@ -18,13 +21,17 @@ function Login({ done }: { done: () => void }) {
       className="card login"
       onSubmit={(event) => {
         event.preventDefault();
-        api("/login", "POST", { password }).then(done, (e: Error) => setError(e.message));
+        api("/login", "POST", { username, password }).then(done, (e: Error) => setError(e.message));
       }}
     >
       <h1>gphotos-immich-albums</h1>
       <label>
+        User name
+        <input autoComplete="username" autoFocus required value={username} onChange={(e) => setUsername(e.target.value)} />
+      </label>
+      <label>
         Password
-        <input type="password" autoComplete="current-password" autoFocus required value={password}
+        <input type="password" autoComplete="current-password" required value={password}
           onChange={(e) => setPassword(e.target.value)} />
       </label>
       <button className="primary">Sign in</button>
@@ -35,6 +42,7 @@ function Login({ done }: { done: () => void }) {
 
 function App() {
   const [signedIn, setSignedIn] = useState<boolean>();
+  const [needsSetup, setNeedsSetup] = useState(false);
   const [status, setStatus] = useState<Status>();
   const [offline, setOffline] = useState(false);
   const [page, setPage] = useState<Page>(pageFromHash);
@@ -54,12 +62,26 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (signedIn === false) return;
+    api<{ needs_setup: boolean; signed_in: boolean }>("/session").then(
+      (s) => { setNeedsSetup(s.needs_setup); setSignedIn(s.signed_in); },
+      () => setOffline(true),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!signedIn) return;
     refresh();
     const timer = setInterval(refresh, 3000);
     return () => clearInterval(timer);
   }, [signedIn, refresh]);
 
+  if (needsSetup || status?.setup_pending) {
+    if (!needsSetup && signedIn === false) return <Login done={() => setSignedIn(true)} />;
+    return (
+      <Setup needsAccount={needsSetup} accountCreated={() => setSignedIn(true)}
+        done={() => { setNeedsSetup(false); setStatus(undefined); location.hash = "status"; refresh(); }} />
+    );
+  }
   if (signedIn === false) return <Login done={() => setSignedIn(true)} />;
   if (!status) return <p className="card">{offline ? "Cannot reach the server." : "Loading…"}</p>;
 
@@ -84,6 +106,7 @@ function App() {
           <p className="card">Almost there: fill in Immich and upload your cookies on the <a href="#settings">Settings</a> page.</p>
         )}
         {page === "status" && <StatusPage status={status} refresh={refresh} />}
+        {page === "dashboard" && <Dashboard running={status.running} />}
         {page === "albums" && <Albums running={status.running} />}
         {page === "settings" && <SettingsPage />}
       </main>

@@ -11,6 +11,7 @@ from . import notify, store, sync
 
 FULL_EVERY = 24 * 3600
 REMIND_EVERY = 24 * 3600
+KEEP_HISTORY = 90 * 24 * 3600
 log = logging.getLogger("sync")
 
 
@@ -31,6 +32,8 @@ class Runner:
         self.data_dir = Path(data_dir)
         self.settings = store.settings_file(self.data_dir, env)
         self.state = store.JsonFile(self.data_dir / "state.json", {})
+        # shortcut: one file rewritten per run (about 1-2 MB at the shortest interval), use SQLite beyond that
+        self.history = store.JsonFile(self.data_dir / "history.json", {"runs": []})
         self.google, self.immich, self.send, self.clock = google, immich, send, clock
         self.heartbeat = env.get("HEARTBEAT_URL")
         self.messages = Messages()
@@ -45,7 +48,8 @@ class Runner:
 
     def configured(self):
         settings = self.settings.get()
-        return bool(settings["immich_url"] and settings["immich_api_key"] and self.cookies_file.exists())
+        return bool(not settings.get("setup_pending") and settings["immich_url"] and settings["immich_api_key"]
+                    and self.cookies_file.exists())
 
     def request(self, kind):
         """Ask the worker for a "sync" (all albums) or a "preview" as soon as it is free."""
@@ -93,11 +97,12 @@ class Runner:
         versions = state.setdefault("albums", {})
         full = full or preview or not info or started - state.get("last_full", 0) >= FULL_EVERY
         error, signed_out, failures = None, False, 0
+        stats = collections.Counter()
         try:
             google = self.google(str(self.cookies_file))
             failures = sync.sync_once(google, self.immich(settings["immich_url"], settings["immich_api_key"]),
                                       dict(versions) if preview else versions, full, self.choose, preview, info,
-                                      settings.get("follow_renames", False))
+                                      settings.get("follow_renames", False), stats)
             google.save_cookies()
             if failures:
                 error = f"{failures} album(s) failed, see the messages"
@@ -111,9 +116,16 @@ class Runner:
         state["immich_url"] = settings["immich_url"]
         if not preview:
             state["last_run"] = {"time": started, "ok": error is None, "error": error, "signed_out": signed_out}
+            self.record(started, error, failures, stats)
             self.report(state, settings["smtp"])
         self.state.update(lambda data: (data.clear(), data.update(state)))
         self.running = None
+
+    def record(self, started, error, failures, stats):
+        entry = {"time": started, "duration": round(self.clock() - started, 1), "ok": error is None, "error": error,
+                 "failed": failures, **{k: stats[k] for k in ("checked", "added", "created", "renamed")}}
+        self.history.update(lambda data: data.update(
+            runs=[r for r in data["runs"] if r["time"] > started - KEEP_HISTORY] + [entry]))
 
     def choose(self, album):
         """Whether to sync an album; remembers the choice the first time it is seen."""

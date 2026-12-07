@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from gpia import service, sync, web
+from gpia import account, service, sync, web
 from tests import fakes
 
 PASSWORD = "test-password-123"
@@ -76,10 +76,13 @@ class RunnerTest(Case):
 class WebTest(Case):
     def setUp(self):
         super().setUp()
-        self.client = TestClient(web.create_app(self.runner, PASSWORD, worker=False))
+        self.account = account.Account(self.data)
+        self.account.create("admin", PASSWORD)
+        self.client = TestClient(web.create_app(self.runner, self.account, worker=False))
 
-    def sign_in(self):
-        self.assertEqual(self.client.post("/api/login", json={"password": PASSWORD}, headers=HEADERS).status_code, 200)
+    def sign_in(self, password=PASSWORD):
+        body = {"username": "admin", "password": password}
+        self.assertEqual(self.client.post("/api/login", json=body, headers=HEADERS).status_code, 200)
 
     def test_everything_needs_a_session(self):
         for path in ("/api/status", "/api/albums", "/api/settings"):
@@ -87,9 +90,10 @@ class WebTest(Case):
         self.assertEqual(self.client.post("/api/cookies", json={"content": "x"}, headers=HEADERS).status_code, 401)
 
     def test_requires_header_and_limits_guessing(self):
-        self.assertEqual(self.client.post("/api/login", json={"password": PASSWORD}).status_code, 403)
-        codes = [self.client.post("/api/login", json={"password": "no"}, headers=HEADERS).status_code
-                 for _ in range(6)]
+        right = {"username": "admin", "password": PASSWORD}
+        self.assertEqual(self.client.post("/api/login", json=right).status_code, 403)
+        wrong = {"username": "admin", "password": "no"}
+        codes = [self.client.post("/api/login", json=wrong, headers=HEADERS).status_code for _ in range(6)]
         self.assertEqual(codes, [401] * 5 + [429])
 
     def test_refuses_large_or_unsized_bodies(self):
@@ -99,9 +103,9 @@ class WebTest(Case):
         self.assertEqual(chunked.status_code, 411)
 
     def test_guessing_is_limited_across_addresses(self):
-        app = web.create_app(self.runner, PASSWORD, worker=False)
+        app = web.create_app(self.runner, self.account, worker=False)
         codes = [TestClient(app, client=(f"10.0.{i // 250}.{i % 250}", 1)).post(
-            "/api/login", json={"password": "no"}, headers=HEADERS).status_code for i in range(web.LOGIN_TOTAL + 1)]
+            "/api/login", json={"username": "a", "password": "no"}, headers=HEADERS).status_code for i in range(web.LOGIN_TOTAL + 1)]
         self.assertEqual(codes[-2:], [401, 429])
 
     def test_rejects_odd_immich_input(self):
@@ -150,6 +154,48 @@ class WebTest(Case):
         fakes.Google.signed_in = False
         self.assertEqual(self.client.post("/api/cookies", json={"content": COOKIES}, headers=HEADERS).status_code, 400)
         self.assertEqual(list(self.data.glob("*.upload")), [])
+
+    def test_setup_only_once(self):
+        body = {"username": "intruder", "password": "another-password-1"}
+        self.assertEqual(self.client.post("/api/setup", json=body, headers=HEADERS).status_code, 409)
+        self.assertFalse(self.account.verify("intruder", "another-password-1"))
+
+    def test_fresh_setup_creates_account_and_waits_for_finish(self):
+        self.account.path.unlink()
+        self.assertEqual(self.client.get("/api/session").json(), {"needs_setup": True, "signed_in": False})
+        short = {"username": "me", "password": "short"}
+        self.assertEqual(self.client.post("/api/setup", json=short, headers=HEADERS).status_code, 422)
+        body = {"username": "me", "password": "a-long-password-1"}
+        self.assertEqual(self.client.post("/api/setup", json=body, headers=HEADERS).status_code, 200)
+        self.assertNotIn("a-long-password-1", self.account.path.read_text())
+        self.assertFalse(self.runner.configured())
+        self.client.post("/api/setup/finish", headers=HEADERS)
+        self.assertTrue(self.runner.configured())
+
+    def test_changing_the_account_needs_the_current_password(self):
+        self.sign_in()
+        other = TestClient(self.client.app)
+        other.post("/api/login", json={"username": "admin", "password": PASSWORD}, headers=HEADERS)
+        body = {"current_password": "wrong", "username": "me", "password": "new-password-123"}
+        self.assertEqual(self.client.put("/api/account", json=body, headers=HEADERS).status_code, 400)
+        body["current_password"] = PASSWORD
+        self.assertEqual(self.client.put("/api/account", json=body, headers=HEADERS).status_code, 200)
+        self.assertTrue(self.account.verify("me", "new-password-123"))
+        self.assertEqual(self.client.get("/api/settings").json()["username"], "me")
+        self.assertEqual(other.get("/api/settings").status_code, 401)
+
+    def test_history_counts_changes_but_not_previews(self):
+        self.sign_in()
+        self.runner.run(preview=True)
+        self.runner.run()
+        runs = self.client.get("/api/history").json()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual({k: runs[0][k] for k in ("ok", "checked", "added", "created", "failed")},
+                         {"ok": True, "checked": 1, "added": 1, "created": 1, "failed": 0})
+        self.now += service.KEEP_HISTORY + 1
+        fakes.Google.signed_in = False
+        self.runner.run()
+        self.assertEqual([r["ok"] for r in self.client.get("/api/history").json()], [False])
 
     def test_follow_renames_setting(self):
         self.sign_in()

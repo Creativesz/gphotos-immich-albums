@@ -1,7 +1,6 @@
 """JSON API and the built web app. Secrets can be written here but never read back."""
 
 import contextlib
-import hmac
 import secrets
 import tempfile
 import threading
@@ -17,6 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import account as accounts
 from . import store
 
 SESSION = "gpia_session"
@@ -30,7 +30,19 @@ class Body(BaseModel):
 
 
 class Login(Body):
+    username: str = Field(max_length=64)
     password: str = Field(max_length=200)
+
+
+class NewAccount(Body):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=accounts.MIN_PASSWORD, max_length=200)
+
+
+class AccountChange(Body):
+    current_password: str = Field(max_length=200)
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field("", max_length=200)  # empty keeps the current one
 
 
 class ImmichSettings(Body):
@@ -90,7 +102,7 @@ def google_cookies_only(content, directory):
     return path
 
 
-def create_app(runner, password, static=None, worker=True):
+def create_app(runner, account, static=None, worker=True):
     sessions = {}  # token -> expiry
     failures = {}  # client address -> times of wrong passwords
     lock = threading.Lock()
@@ -131,12 +143,15 @@ def create_app(runner, password, static=None, worker=True):
     async def invalid(request, error):
         return JSONResponse({"detail": "Invalid input"}, 422)  # never echo what was sent
 
+    def has_session(request):
+        return sessions.get(request.cookies.get(SESSION), 0) >= time.time()
+
     def signed_in(request: Request):
-        if sessions.get(request.cookies.get(SESSION), 0) < time.time():
+        if not has_session(request):
             raise HTTPException(401, "Sign in first")
 
-    @app.post("/api/login")
-    def login(body: Login, request: Request, response: Response):
+    def check_password(request, username, password, message):
+        """Verifies with a limit on wrong guesses."""
         client = request.client.host if request.client else "?"
         now = time.time()
         with lock:
@@ -148,14 +163,33 @@ def create_app(runner, password, static=None, worker=True):
             # The total also holds when a proxy lets clients choose their own address.
             if len(recent) >= LOGIN_TRIES or sum(map(len, failures.values())) >= LOGIN_TOTAL:
                 raise HTTPException(429, "Too many attempts, wait a quarter of an hour")
-            if not hmac.compare_digest(body.password.encode(), password.encode()):
+            if not account.verify(username, password):
                 failures[client] = recent + [now]
-                raise HTTPException(401, "Wrong password")
+                raise HTTPException(401 if message == "Wrong user name or password" else 400, message)
             failures.pop(client, None)
-            token = secrets.token_urlsafe(32)
-            sessions[token] = now + SESSION_SECONDS
+
+    def start_session(request, response):
+        token = secrets.token_urlsafe(32)
+        sessions[token] = time.time() + SESSION_SECONDS
         response.set_cookie(SESSION, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict",
                             secure=request.url.scheme == "https")
+
+    @app.get("/api/session")
+    def session(request: Request):
+        return {"needs_setup": not account.exists(), "signed_in": has_session(request)}
+
+    @app.post("/api/setup")
+    def setup(body: NewAccount, request: Request, response: Response):
+        if not account.create(body.username, body.password):
+            raise HTTPException(409, "The setup has already been done, sign in instead")
+        runner.settings.update(lambda s: s.update(setup_pending=True))
+        start_session(request, response)
+        return {}
+
+    @app.post("/api/login")
+    def login(body: Login, request: Request, response: Response):
+        check_password(request, body.username, body.password, "Wrong user name or password")
+        start_session(request, response)
         return {}
 
     api = APIRouter(prefix="/api", dependencies=[Depends(signed_in)])
@@ -166,11 +200,32 @@ def create_app(runner, password, static=None, worker=True):
         response.delete_cookie(SESSION)
         return {}
 
+    @api.post("/setup/finish")
+    def finish_setup():
+        runner.settings.update(lambda s: s.update(setup_pending=False))
+        runner.request("sync")
+        return {}
+
+    @api.put("/account")
+    def change_account(body: AccountChange, request: Request, response: Response):
+        if body.password and len(body.password) < accounts.MIN_PASSWORD:
+            raise HTTPException(400, f"Use at least {accounts.MIN_PASSWORD} characters")
+        check_password(request, account.username(), body.current_password, "The current password is wrong")
+        account.change(body.username, body.password or body.current_password)
+        sessions.clear()  # everyone else has to sign in again
+        start_session(request, response)
+        return {}
+
+    @api.get("/history")
+    def history():
+        return runner.history.get()["runs"]
+
     @api.get("/status")
     def status():
         state = runner.state.get()
         return {
             "configured": runner.configured(),
+            "setup_pending": bool(runner.settings.get().get("setup_pending")),
             "running": runner.running,
             "last_run": state.get("last_run"),
             "next_run": runner.next_run or None,
@@ -214,6 +269,7 @@ def create_app(runner, password, static=None, worker=True):
             "follow_renames": settings.get("follow_renames", False),
             "smtp": {k: v for k, v in smtp.items() if k != "password"} | {"has_password": bool(smtp["password"])},
             "has_cookies": runner.cookies_file.exists(),
+            "username": account.username(),
         }
 
     def immich_from(body):

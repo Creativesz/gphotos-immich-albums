@@ -5,6 +5,7 @@ Request and response layout follow xob0t/google_photos_web_client (MIT).
 """
 
 import base64
+import collections
 import json
 import logging
 import re
@@ -162,11 +163,14 @@ class Immich:
         self.request("PATCH", f"/albums/{album_id}", {"albumName": name})  # needs album.update
 
     def add(self, album_id, asset_ids):
+        added = 0
         for start in range(0, len(asset_ids), 500):
             results = self.request("PUT", f"/albums/{album_id}/assets", {"ids": asset_ids[start : start + 500]})
             errors = {r.get("error") for r in results if not r["success"]} - {"duplicate"}
             if errors:
                 raise RuntimeError(f"Immich refused some assets: {errors}")
+            added += sum(1 for r in results if r["success"])
+        return added
 
 
 def renamable(key, title, existing, info):
@@ -181,7 +185,7 @@ def renamable(key, title, existing, info):
     return None if shared else link
 
 
-def sync_once(google, immich, state, full, wanted, dry_run, info, follow_renames=False):
+def sync_once(google, immich, state, full, wanted, dry_run, info, follow_renames=False, stats=None):
     """Sync wanted albums that changed (all if full). Returns the number of failed albums.
 
     state maps album key to its last synced version. info collects what the web page shows per album.
@@ -195,6 +199,7 @@ def sync_once(google, immich, state, full, wanted, dry_run, info, follow_renames
     for album in albums:
         info.setdefault(album["key"], {}).update(title=album["title"], count=album["count"])
     existing = immich.albums()
+    stats = collections.Counter() if stats is None else stats
     failures = 0
     for album in albums:
         key, title = album["key"], album["title"]
@@ -210,8 +215,10 @@ def sync_once(google, immich, state, full, wanted, dry_run, info, follow_renames
                 log.info("%s%s: rename to %s", "[preview] " if dry_run else "", link["name"], title)
                 if not dry_run:
                     immich.rename(link["id"], title)
+                    stats["renamed"] += 1
                     info[key]["link"] = {"id": link["id"], "name": title}
                 existing[title] = existing.pop(link["name"])
+            stats["checked"] += 1
             items = google.items(key)
             if album["count"] and not items:
                 raise RuntimeError("no items read: the API probably changed")
@@ -231,7 +238,8 @@ def sync_once(google, immich, state, full, wanted, dry_run, info, follow_renames
             if asset_ids:
                 if title not in existing:
                     existing[title] = immich.create_album(title)
-                immich.add(existing[title], asset_ids)
+                    stats["created"] += 1
+                stats["added"] += immich.add(existing[title], asset_ids)
                 info[key]["link"] = {"id": existing[title], "name": title}
             state[key] = version
         except Exception as error:  # one broken album must not block the others

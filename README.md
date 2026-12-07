@@ -32,15 +32,17 @@ It does **not** copy photos.
 ## Features
 
 - Mirrors album membership, including private and shared albums
+- Setup wizard on first start, no config files to write
+- Dashboard with runs, durations, errors and changes per day
 - Choose per album what is synchronised
 - Preview a run without changing anything
 - Optionally follows album renames
 - E-mail when it stops working, with a daily reminder
 - Add-only: never uploads or deletes anything
 
-| Albums | Settings |
-|---|---|
-| ![Albums page](docs/images/albums.jpg) | ![Settings page](docs/images/settings.jpg) |
+| Dashboard | Albums | Settings |
+|---|---|---|
+| ![Dashboard](docs/images/dashboard.jpg) | ![Albums page](docs/images/albums.jpg) | ![Settings page](docs/images/settings.jpg) |
 
 ## How it works
 
@@ -78,25 +80,16 @@ In Immich, open **Account Settings → API Keys → New API Key** and select:
 
 Copy the key; Immich shows it only once. Use the account that owns the photos.
 
-### Step 2: download and configure
+### Step 2: download and start
 
 ```sh
 git clone https://github.com/Creativesz/gphotos-immich-albums.git
 cd gphotos-immich-albums
 cp .env.example .env
-chmod 600 .env
 mkdir -m 700 data
 ```
 
-Edit `.env`:
-
-```ini
-ADMIN_PASSWORD='a long password of at least 12 characters'
-PUID=1000   # output of: id -u
-PGID=1000   # output of: id -g
-```
-
-### Step 3: start
+If `id -u` and `id -g` are not `1000`, set `PUID` and `PGID` in `.env`. Then:
 
 ```sh
 docker compose up -d --build
@@ -104,28 +97,7 @@ docker compose up -d --build
 
 Check that it runs with `docker compose ps`.
 
-### Step 4: open the web page
-
-The page listens on `127.0.0.1:8095` of the server only. From your own computer, open an SSH tunnel:
-
-```sh
-ssh -L 8095:127.0.0.1:8095 user@your-server
-```
-
-Keep that window open, browse to <http://127.0.0.1:8095> and sign in with `ADMIN_PASSWORD`.
-
-### Step 5: connect Immich
-
-On **Settings → Immich** enter the address (on the same machine usually `http://127.0.0.1:2283`) and the API
-key. Click **Test connection**, then **Save**.
-
-### Step 6: choose how it behaves
-
-Do this before the next step, because the first run starts as soon as the cookies are in.
-To pick albums by hand first, turn off **Synchronise new albums automatically** under
-**Schedule and behaviour** and save.
-
-### Step 7: upload your Google cookies
+### Step 3: get your Google cookies ready
 
 1. Install an extension that exports cookies in Netscape format, for example
    [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc),
@@ -133,19 +105,31 @@ To pick albums by hand first, turn off **Synchronise new albums automatically** 
 2. Open a **private window** and sign in at <https://photos.google.com>.
 3. Export the cookies **of this site** (not of all sites).
 4. Close the private window **without signing out**.
-5. Upload the file under **Settings → Google Photos cookies**, then delete it from your computer.
 
-The tool keeps only the Google cookies from the file and checks that they work.
+### Step 4: run the setup wizard
 
-### Step 8: check the result
+> [!IMPORTANT]
+> Do this **right after starting**. Until the account exists, anyone who can reach the page can create it.
+> The setup can be done only once.
 
-On **Albums** you see every album and how many of its files were found in Immich. If you turned off automatic
-albums, tick the ones you want and click **Sync now** on the Status page.
+The page listens on `127.0.0.1:8095` of the server only. From your own computer, open an SSH tunnel:
 
-### Step 9: turn on e-mail (recommended)
+```sh
+ssh -L 8095:127.0.0.1:8095 user@your-server
+```
 
-Cookies expire at some point. Under **Settings → E-mail** enter your SMTP server, for example port `587` with
-STARTTLS and a mailbox user and password, then click **Send test message** and **Save**.
+Keep that window open and browse to <http://127.0.0.1:8095>. The wizard asks for:
+
+| Step | What to enter |
+|---|---|
+| Account | a user name and a password of at least 12 characters |
+| Immich | the address (on the same machine usually `http://127.0.0.1:2283`) and your API key |
+| Behaviour | how often to check, new albums automatically, follow renames |
+| Cookies | the file from step 3; delete it from your computer afterwards |
+| E-mail | optional but recommended: SMTP server, e.g. port `587` with STARTTLS, and an address to warn |
+
+The first sync starts when you click **Finish**. To choose albums by hand first, turn off
+**Synchronise new albums automatically** in the Behaviour step, then tick albums on the **Albums** page.
 
 ## Remote access with HTTPS
 
@@ -187,15 +171,20 @@ If you can, add a second barrier such as a VPN or your proxy's own authenticatio
 | Synchronise new albums automatically | on | off: new albums wait until you tick them |
 | Rename the Immich album... | off | follow renames, see below |
 | E-mail | off | mail when syncing breaks and when it recovers |
+| Login | set in the wizard | change the user name or password |
 
 Variables in `.env`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ADMIN_PASSWORD` | required | password of the web page |
 | `PUID` / `PGID` | 1000 | owner of `./data` |
 | `HOST` / `PORT` | `127.0.0.1` / `8095` | where the page listens |
 | `HEARTBEAT_URL` | empty | called after each successful run, e.g. an Uptime Kuma push monitor |
+
+### Dashboard
+
+Shows photos added, albums created or renamed, failed runs and run duration per day over the last 30 days,
+plus the latest runs. History is kept for 90 days.
 
 ### Following renames
 
@@ -220,8 +209,11 @@ backup of it.
 To remove: `docker compose down`, delete the folder, delete the API key in Immich, and sign out the exported
 session at <https://myaccount.google.com/security>. Albums created in Immich stay.
 
-Upgrading from the command-line version: add `ADMIN_PASSWORD` to `.env` first. `IMMICH_URL`, `IMMICH_API_KEY`
-and `EXCLUDE_ALBUMS` are taken over on the first start; after that the web page is leading.
+**Forgot your password?** Delete `data/account.json`, run `docker compose restart` and open the page right away:
+the account step of the wizard appears again. Your other settings are kept.
+
+Upgrading from an older version with `ADMIN_PASSWORD` in `.env`: it becomes the account `admin` on the first
+start. You can then remove that line (and change the login under Settings).
 
 ## Troubleshooting
 
@@ -229,7 +221,7 @@ Start with the **Status** page or `docker compose logs --tail 50`.
 
 | Message or symptom | What to do |
 |---|---|
-| Container keeps restarting | `ADMIN_PASSWORD` is missing or shorter than 12 characters |
+| Container keeps restarting | look at the log; most often `./data` is not owned by `PUID` |
 | `Not signed in to Google Photos` | the cookies expired: upload new ones (step 7) |
 | `HTTP 403 ... Missing required permission` | add that permission to the API key |
 | Few files found | the files in Immich differ from those in Google Photos, see below |
@@ -239,7 +231,8 @@ Start with the **Status** page or `docker compose logs --tail 50`.
 
 ## Security
 
-- The page requires a password and limits guessing. It listens on localhost by default.
+- The page requires a login (password stored hashed) and limits guessing. It listens on localhost by default.
+- The setup is open until the first account is created, so finish it right after installing.
 - API key, mail password and cookies can be entered but never read back through the page.
 - Secrets are stored **unencrypted** in `./data`, readable only by its owner. Anyone with root or Docker access
   on the server can read them.
@@ -263,7 +256,7 @@ Found a vulnerability? Open an issue without details and ask for a private way t
 pip install -r requirements.txt httpx
 python -m unittest
 cd frontend && npm ci && npm run build && cd ..
-python -m tests.demo      # web page with fake data, password in tests/demo.py
+python -m tests.demo      # web page with fake data, login in tests/demo.py (--setup shows the wizard)
 ```
 
 `gpia/sync.py` talks to Google and Immich, `gpia/service.py` schedules and alerts, `gpia/web.py` is the API,

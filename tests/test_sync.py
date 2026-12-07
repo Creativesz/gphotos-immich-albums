@@ -52,6 +52,7 @@ class FakeImmich:
 
     def add(self, album_id, asset_ids):
         self.added.setdefault(album_id, []).extend(asset_ids)
+        return len(asset_ids)
 
 
 def album(album_key, title, count, modified=1):

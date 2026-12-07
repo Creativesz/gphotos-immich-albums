@@ -1,12 +1,12 @@
 :root {
   --bg: #f5f6f8; --card: #fff; --text: #1b1f24; --muted: #59626e; --line: #d5d9df;
-  --accent: #2f55d4; --good: #176b36; --bad: #b3261e; --busy: #8a5a00;
+  --accent: #2f55d4; --series: #257de0; --critical: #dc3c3d; --good: #176b36; --bad: #b3261e; --busy: #8a5a00;
   color-scheme: light dark;
   font: 16px/1.5 system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #111317; --card: #1a1d23; --text: #e7e9ec; --muted: #a3abb6; --line: #343a44;
-          --accent: #8ba4ff; --good: #6fd38f; --bad: #ff8a80; --busy: #f0c060; }
+          --accent: #8ba4ff; --series: #338ced; --good: #6fd38f; --bad: #ff8a80; --busy: #f0c060; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
@@ -43,3 +43,21 @@ ul { list-style: none; padding: 0; margin: 0; }
 .albums li > span { text-align: right; }
 .messages { max-height: 22rem; overflow: auto; font-size: .9rem; overflow-wrap: anywhere; }
 .messages time { color: var(--muted); }
+
+.setup { margin-top: 1rem; }
+.steps { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding-left: 1.25rem; color: var(--muted); }
+.steps [aria-current] { color: var(--text); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .75rem; margin: 0 0 1rem; }
+.tiles .card { margin: 0; }
+.tiles dd { margin: 0; font-size: 1.8rem; font-weight: 600; }
+.readout { margin: -.5rem 0 .5rem; font-size: .9rem; }
+.chart { display: flex; gap: 2px; height: 6rem; border-bottom: 1px solid var(--line); }
+.chart > div { flex: 1; display: flex; align-items: flex-end; }
+.chart > div:hover { background: color-mix(in srgb, var(--muted) 18%, transparent); }
+.chart span { width: 100%; min-height: 2px; background: var(--series); border-radius: 4px 4px 0 0; }
+.chart.critical span { background: var(--critical); }
+.axis { display: flex; justify-content: space-between; font-size: .8rem; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: .35rem .5rem; border-top: 1px solid var(--line); white-space: nowrap; }
+summary { cursor: pointer; margin-top: .75rem; }

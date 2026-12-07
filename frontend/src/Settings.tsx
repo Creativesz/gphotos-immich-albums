@@ -37,15 +37,16 @@ export function SettingsPage() {
     <>
       <ImmichForm settings={settings} reload={load} />
       <CookiesForm settings={settings} reload={load} />
-      <ScheduleForm settings={settings} />
+      <ScheduleForm settings={settings} reload={load} />
       <MailForm settings={settings} reload={load} />
+      <AccountForm settings={settings} reload={load} />
     </>
   );
 }
 
 type Props = { settings: Settings; reload: () => Promise<unknown> };
 
-function ImmichForm({ settings, reload }: Props) {
+export function ImmichForm({ settings, reload }: Props) {
   const [url, setUrl] = useState(settings.immich_url);
   const [key, setKey] = useState("");
   const [result, act] = useAction();
@@ -73,7 +74,7 @@ function ImmichForm({ settings, reload }: Props) {
   );
 }
 
-function CookiesForm({ settings, reload }: Props) {
+export function CookiesForm({ settings, reload }: Props) {
   const [result, act] = useAction();
   return (
     <Section title="Google Photos cookies" result={result}>
@@ -99,7 +100,7 @@ function CookiesForm({ settings, reload }: Props) {
   );
 }
 
-function ScheduleForm({ settings }: { settings: Settings }) {
+export function ScheduleForm({ settings, reload }: Props) {
   const [interval, setIntervalMinutes] = useState(settings.interval_minutes);
   const [includeNew, setIncludeNew] = useState(settings.include_new);
   const [followRenames, setFollowRenames] = useState(settings.follow_renames);
@@ -107,7 +108,7 @@ function ScheduleForm({ settings }: { settings: Settings }) {
   return (
     <Section title="Schedule and behaviour" result={result}
       onSubmit={() => act("Saved.", () => api("/settings/schedule", "PUT",
-        { interval_minutes: interval, include_new: includeNew, follow_renames: followRenames }))}>
+        { interval_minutes: interval, include_new: includeNew, follow_renames: followRenames }).then(reload))}>
       <label>
         Check for changes
         <select value={interval} onChange={(e) => setIntervalMinutes(Number(e.target.value))}>
@@ -133,7 +134,7 @@ function ScheduleForm({ settings }: { settings: Settings }) {
   );
 }
 
-function MailForm({ settings, reload }: Props) {
+export function MailForm({ settings, reload }: Props) {
   const { has_password, ...saved } = settings.smtp;
   const [smtp, setSmtp] = useState<Smtp>(saved);
   const [password, setPassword] = useState("");
@@ -176,6 +177,30 @@ function MailForm({ settings, reload }: Props) {
           Send test message
         </button>
       </div>
+    </Section>
+  );
+}
+
+function AccountForm({ settings, reload }: Props) {
+  const [username, setUsername] = useState(settings.username);
+  const [current, setCurrent] = useState("");
+  const [password, setPassword] = useState("");
+  const [result, act] = useAction();
+  return (
+    <Section title="Login" result={result}
+      onSubmit={() => act("Saved.", () => api("/account", "PUT", { current_password: current, username, password })
+        .then(() => { setCurrent(""); setPassword(""); return reload(); }))}>
+      <label>User name
+        <input autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} />
+      </label>
+      <label>Current password
+        <input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </label>
+      <label>New password (empty: keep it)
+        <input type="password" autoComplete="new-password" minLength={12} maxLength={200} value={password}
+          onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      <div className="row"><button className="primary">Save</button></div>
     </Section>
   );
 }

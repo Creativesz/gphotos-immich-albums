@@ -1,6 +1,18 @@
 export type Run = { time: number; ok: boolean; error: string | null; signed_out: boolean };
+export type RunRecord = {
+  time: number;
+  duration: number;
+  ok: boolean;
+  error: string | null;
+  checked: number;
+  failed: number;
+  added: number;
+  created: number;
+  renamed: number;
+};
 export type Status = {
   configured: boolean;
+  setup_pending: boolean;
   running: "sync" | "preview" | null;
   last_run: Run | null;
   next_run: number | null;
@@ -31,6 +43,7 @@ export type Settings = {
   follow_renames: boolean;
   smtp: Smtp & { has_password: boolean };
   has_cookies: boolean;
+  username: string;
 };
 
 export let onSignedOut = () => {};

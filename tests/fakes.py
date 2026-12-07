@@ -51,7 +51,7 @@ class Immich:
         pass
 
     def add(self, album_id, asset_ids):
-        pass
+        return len(asset_ids)
 
     def request(self, method, path, body=None):
         return {}
