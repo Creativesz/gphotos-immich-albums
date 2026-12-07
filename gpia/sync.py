@@ -7,10 +7,7 @@ Request and response layout follow xob0t/google_photos_web_client (MIT).
 import base64
 import json
 import logging
-import os
 import re
-import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,8 +16,6 @@ from pathlib import Path
 
 GOOGLE = "https://photos.google.com"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) gphotos-immich-albums"
-INTERVAL = 3600
-FULL_EVERY = 24 * 3600
 log = logging.getLogger("sync")
 
 
@@ -63,11 +58,26 @@ def sha1_hex(dedup_key):
     return raw.hex()
 
 
+class NotSignedIn(RuntimeError):
+    """The cookies are missing or no longer accepted."""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the API key to another address."""
+
+    def redirect_request(self, *args):
+        return None
+
+
 class GooglePhotos:
     def __init__(self, cookies_file):
         self.cookies_file = Path(cookies_file)
         self.jar = MozillaCookieJar(cookies_file)
-        self.jar.load(ignore_discard=True, ignore_expires=True)
+        try:
+            self.loaded = self.cookies_file.stat().st_mtime_ns
+            self.jar.load(ignore_discard=True, ignore_expires=True)
+        except OSError:
+            raise NotSignedIn("No usable cookies.txt: upload your Google Photos cookies") from None
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.opener.addheaders = [("User-Agent", USER_AGENT)]
         page = self.opener.open(GOOGLE + "/", timeout=60).read().decode()
@@ -75,11 +85,13 @@ class GooglePhotos:
         for name in ("SNlM0e", "FdrFJe", "cfb2h", "Im6cmf"):
             found = re.search(rf'"{name}":("(?:[^"\\]|\\.)*")', page)
             if not found:
-                raise RuntimeError("Not signed in to Google Photos: export a fresh cookies.txt")
+                raise NotSignedIn("Not signed in to Google Photos: export a fresh cookies.txt")
             self.tokens[name] = json.loads(found[1])
 
     def save_cookies(self):
         """Keep the cookies Google rotated, so the session lasts longer."""
+        if self.cookies_file.stat().st_mtime_ns != self.loaded:
+            return  # newer cookies were uploaded meanwhile
         temporary = self.cookies_file.with_suffix(".tmp")
         self.jar.save(str(temporary), ignore_discard=True, ignore_expires=True)
         temporary.replace(self.cookies_file)
@@ -114,6 +126,7 @@ class Immich:
     def __init__(self, url, api_key):
         self.base = url.rstrip("/") + "/api"
         self.api_key = api_key
+        self.opener = urllib.request.build_opener(NoRedirect)
 
     def request(self, method, path, body=None):
         request = urllib.request.Request(
@@ -123,7 +136,7 @@ class Immich:
             method=method,
         )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with self.opener.open(request, timeout=60) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")[:200]
@@ -153,19 +166,30 @@ class Immich:
                 raise RuntimeError(f"Immich refused some assets: {errors}")
 
 
-def sync_once(google, immich, state, full, exclude, dry_run):
-    """Sync changed albums (all if full). state maps album key to its last synced version. Returns failures."""
+def sync_once(google, immich, state, full, wanted, dry_run, info):
+    """Sync wanted albums that changed (all if full). Returns the number of failed albums.
+
+    state maps album key to its last synced version. info collects what the web page shows per album.
+    """
     albums = google.albums()
     if not albums:
         raise RuntimeError("Google returned no albums: the API probably changed")
+    listed = {a["key"] for a in albums}
+    for key in set(info) - listed:
+        del info[key]
+    for album in albums:
+        info.setdefault(album["key"], {}).update(title=album["title"], count=album["count"])
     existing = immich.albums()
     failures = 0
     for album in albums:
-        title, version = album["title"], [album["modified"], album["count"]]
-        if not title or title in exclude or (not full and state.get(album["key"]) == version):
+        key, title, version = album["key"], album["title"], [album["modified"], album["count"]]
+        if not title or not wanted(album):
+            state.pop(key, None)  # so that switching it on again syncs it at once
+            continue
+        if not full and state.get(key) == version:
             continue
         try:
-            items = google.items(album["key"])
+            items = google.items(key)
             if album["count"] and not items:
                 raise RuntimeError("no items read: the API probably changed")
             checksums = list({sha1_hex(i["dedup_key"]) for i in items})
@@ -174,7 +198,9 @@ def sync_once(google, immich, state, full, exclude, dry_run):
             target = "existing album" if title in existing else "new album"
             if not asset_ids:
                 target = "nothing to add"
-            log.info("%s: %d of %d in Immich (%s)", title, len(asset_ids), len(checksums), target)
+            log.info("%s%s: %d of %d in Immich (%s)", "[preview] " if dry_run else "", title,
+                     len(asset_ids), len(checksums), target)
+            info[key].update(found=len(asset_ids), total=len(checksums), error=None)
             if dry_run:
                 if asset_ids:
                     existing.setdefault(title, None)
@@ -183,52 +209,10 @@ def sync_once(google, immich, state, full, exclude, dry_run):
                 if title not in existing:
                     existing[title] = immich.create_album(title)
                 immich.add(existing[title], asset_ids)
-            state[album["key"]] = version
+            state[key] = version
         except Exception as error:  # one broken album must not block the others
             failures += 1
-            state.pop(album["key"], None)
+            state.pop(key, None)
+            info[key]["error"] = str(error)[:200]
             log.error("%s: %s", title, error)
     return failures
-
-
-def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    os.umask(0o077)
-    data = Path(os.environ.get("DATA_DIR", "/data"))
-    immich = Immich(os.environ["IMMICH_URL"], os.environ["IMMICH_API_KEY"])
-    exclude = {name.strip() for name in os.environ.get("EXCLUDE_ALBUMS", "").split(";") if name.strip()}
-    dry_run = os.environ.get("DRY_RUN", "").lower() in ("1", "true", "yes")
-    heartbeat = os.environ.get("HEARTBEAT_URL")
-    state_file = data / "state.json"
-
-    while True:
-        ok = False
-        try:
-            saved = json.loads(state_file.read_text()) if state_file.exists() else {}
-            state = saved.get("albums", {})
-            last_full = saved.get("last_full", 0)
-            started = time.time()
-            full = dry_run or started - last_full >= FULL_EVERY
-            google = GooglePhotos(str(data / "cookies.txt"))
-            failures = sync_once(google, immich, state, full, exclude, dry_run)
-            google.save_cookies()
-            if not dry_run:
-                temporary = state_file.with_suffix(".new")
-                temporary.write_text(json.dumps({"last_full": started if full else last_full, "albums": state}))
-                temporary.replace(state_file)
-            ok = failures == 0
-            log.info("%s run done, %d failed albums", "Full" if full else "Incremental", failures)
-        except Exception as error:
-            log.error("Run failed: %s", error)
-        if dry_run:
-            sys.exit(0 if ok else 1)
-        if ok and heartbeat:
-            try:
-                urllib.request.urlopen(heartbeat, timeout=30).close()
-            except (OSError, ValueError):
-                log.warning("Heartbeat failed")  # no details: the URL holds a token
-        time.sleep(INTERVAL)
-
-
-if __name__ == "__main__":
-    main()

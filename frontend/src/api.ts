@@ -1,0 +1,52 @@
+export type Run = { time: number; ok: boolean; error: string | null; signed_out: boolean };
+export type Status = {
+  configured: boolean;
+  running: "sync" | "preview" | null;
+  last_run: Run | null;
+  next_run: number | null;
+  messages: { time: number; level: string; text: string }[];
+};
+export type Album = {
+  key: string;
+  title: string;
+  count: number | null;
+  found: number | null;
+  total: number | null;
+  error: string | null;
+  enabled: boolean;
+};
+export type Smtp = {
+  host: string;
+  port: number;
+  security: "starttls" | "ssl" | "none";
+  username: string;
+  sender: string;
+  recipient: string;
+};
+export type Settings = {
+  immich_url: string;
+  has_api_key: boolean;
+  interval_minutes: number;
+  include_new: boolean;
+  smtp: Smtp & { has_password: boolean };
+  has_cookies: boolean;
+};
+
+export let onSignedOut = () => {};
+export const whenSignedOut = (handler: () => void) => {
+  onSignedOut = handler;
+};
+
+export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const response = await fetch("/api" + path, {
+    method,
+    headers: { "X-GPIA": "1", ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && path !== "/login") onSignedOut();
+    throw new Error(data.detail ?? `Request failed (${response.status})`);
+  }
+  return data as T;
+}

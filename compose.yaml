@@ -3,6 +3,7 @@ services:
     build: .
     restart: unless-stopped
     # Lets the container reach an Immich that only listens on 127.0.0.1 (Linux).
+    # The web page listens on HOST:PORT of this machine.
     network_mode: host
     user: "${PUID:-1000}:${PGID:-1000}"
     env_file: .env

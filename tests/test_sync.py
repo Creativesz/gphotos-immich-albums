@@ -3,7 +3,7 @@ import hashlib
 import json
 import unittest
 
-import sync
+from gpia import sync
 
 
 def key(name):
@@ -54,7 +54,8 @@ def album(album_key, title, count, modified=1):
 
 
 def run(google, immich, state=None, full=False, exclude=(), dry_run=False):
-    return sync.sync_once(google, immich, {} if state is None else state, full, set(exclude), dry_run)
+    return sync.sync_once(google, immich, {} if state is None else state, full,
+                          lambda a: a["title"] not in exclude, dry_run, {})
 
 
 class SyncTest(unittest.TestCase):

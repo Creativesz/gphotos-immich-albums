@@ -1,0 +1,174 @@
+import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { api, Settings, Smtp } from "./api";
+
+type Result = { ok: boolean; text: string };
+
+function Section({ title, result, onSubmit, children }: {
+  title: string; result?: Result; onSubmit?: (e: FormEvent) => void; children: ReactNode;
+}) {
+  return (
+    <form className="card" onSubmit={(e) => { e.preventDefault(); onSubmit?.(e); }}>
+      <h2>{title}</h2>
+      {children}
+      <p role="status" className={result?.ok === false ? "bad" : "good"}>{result?.text}</p>
+    </form>
+  );
+}
+
+function useAction() {
+  const [result, setResult] = useState<Result>();
+  const act = (done: string, request: () => Promise<unknown>) => {
+    setResult({ ok: true, text: "Working…" });
+    request().then(
+      () => setResult({ ok: true, text: done }),
+      (e: Error) => setResult({ ok: false, text: e.message }),
+    );
+  };
+  return [result, act] as const;
+}
+
+export function SettingsPage() {
+  const [settings, setSettings] = useState<Settings>();
+  const [error, setError] = useState("");
+  const load = () => api<Settings>("/settings").then(setSettings, (e: Error) => setError(e.message));
+  useEffect(() => { load(); }, []);
+  if (!settings) return <p className="card">{error || "Loading…"}</p>;
+  return (
+    <>
+      <ImmichForm settings={settings} reload={load} />
+      <CookiesForm settings={settings} reload={load} />
+      <ScheduleForm settings={settings} />
+      <MailForm settings={settings} reload={load} />
+    </>
+  );
+}
+
+type Props = { settings: Settings; reload: () => Promise<unknown> };
+
+function ImmichForm({ settings, reload }: Props) {
+  const [url, setUrl] = useState(settings.immich_url);
+  const [key, setKey] = useState("");
+  const [result, act] = useAction();
+  const body = { url, api_key: key };
+  return (
+    <Section title="Immich" result={result}
+      onSubmit={() => act("Saved.", () => api("/settings/immich", "PUT", body).then(() => { setKey(""); return reload(); }))}>
+      <label>
+        Address
+        <input type="url" required placeholder="http://127.0.0.1:2283" value={url} onChange={(e) => setUrl(e.target.value)} />
+      </label>
+      <label>
+        API key
+        <input type="password" autoComplete="off" placeholder={settings.has_api_key ? "saved — leave empty to keep" : ""}
+          value={key} onChange={(e) => setKey(e.target.value)} />
+      </label>
+      <p className="muted">Needs asset.upload, album.read, album.create and albumAsset.create.</p>
+      <div className="row">
+        <button className="primary">Save</button>
+        <button type="button" onClick={() => act("Connection works.", () => api("/settings/immich/test", "POST", body))}>
+          Test connection
+        </button>
+      </div>
+    </Section>
+  );
+}
+
+function CookiesForm({ settings, reload }: Props) {
+  const [result, act] = useAction();
+  return (
+    <Section title="Google Photos cookies" result={result}>
+      <p>{settings.has_cookies ? "Cookies are saved." : "No cookies yet."}</p>
+      <ol className="muted">
+        <li>Open a private browser window and sign in at photos.google.com.</li>
+        <li>Export that site's cookies in Netscape format, e.g. with “Get cookies.txt LOCALLY”.</li>
+        <li>Close the window without signing out, upload the file here, then delete it from your computer.</li>
+      </ol>
+      <label>
+        cookies.txt
+        <input type="file" accept=".txt" onChange={(e) => {
+          const input = e.target, file = input.files?.[0];
+          if (!file) return;
+          act("Signed in. The cookies are saved.", async () => {
+            await api("/cookies", "POST", { content: await file.text() });
+            input.value = "";
+            await reload();
+          });
+        }} />
+      </label>
+    </Section>
+  );
+}
+
+function ScheduleForm({ settings }: { settings: Settings }) {
+  const [interval, setIntervalMinutes] = useState(settings.interval_minutes);
+  const [includeNew, setIncludeNew] = useState(settings.include_new);
+  const [result, act] = useAction();
+  return (
+    <Section title="Schedule" result={result}
+      onSubmit={() => act("Saved.", () => api("/settings/schedule", "PUT", { interval_minutes: interval, include_new: includeNew }))}>
+      <label>
+        Check for changes
+        <select value={interval} onChange={(e) => setIntervalMinutes(Number(e.target.value))}>
+          <option value={15}>every 15 minutes</option>
+          <option value={60}>every hour</option>
+          <option value={360}>every 6 hours</option>
+          <option value={720}>every 12 hours</option>
+          <option value={1440}>once a day</option>
+        </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={includeNew} onChange={(e) => setIncludeNew(e.target.checked)} />
+        <span>Synchronise new albums automatically</span>
+      </label>
+      <p className="muted">All albums are rechecked once a day.</p>
+      <div className="row"><button className="primary">Save</button></div>
+    </Section>
+  );
+}
+
+function MailForm({ settings, reload }: Props) {
+  const { has_password, ...saved } = settings.smtp;
+  const [smtp, setSmtp] = useState<Smtp>(saved);
+  const [password, setPassword] = useState("");
+  const [result, act] = useAction();
+  const body = { ...smtp, password };
+  const text = (name: "host" | "username" | "sender" | "recipient", label: string, type = "text", required = false) => (
+    <label>
+      {label}
+      <input type={type} required={required} value={smtp[name]} onChange={(e) => setSmtp({ ...smtp, [name]: e.target.value })} />
+    </label>
+  );
+  return (
+    <Section title="E-mail when it stops working" result={result}
+      onSubmit={() => act("Saved.", () => api("/settings/smtp", "PUT", body).then(() => { setPassword(""); return reload(); }))}>
+      <p className="muted">You get a message when syncing fails, a daily reminder, and one when it works again. Clear the server to turn this off.</p>
+      {text("host", "SMTP server")}
+      <label>
+        Security
+        <select value={smtp.security} onChange={(e) => setSmtp({ ...smtp, security: e.target.value as Smtp["security"] })}>
+          <option value="starttls">STARTTLS (usually port 587)</option>
+          <option value="ssl">TLS (usually port 465)</option>
+          <option value="none">none</option>
+        </select>
+      </label>
+      <label>
+        Port
+        <input type="number" min={1} max={65535} required value={smtp.port} onChange={(e) => setSmtp({ ...smtp, port: Number(e.target.value) })} />
+      </label>
+      {text("username", "User name")}
+      <label>
+        Password
+        <input type="password" autoComplete="off" placeholder={has_password ? "saved — leave empty to keep" : ""}
+          value={password} onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      {text("sender", "From (empty: the user name)", "email")}
+      {text("recipient", "Send to", "email")}
+      <div className="row">
+        <button className="primary">Save</button>
+        <button type="button" onClick={() => act("Test message sent.", () => api("/settings/smtp/test", "POST", body))}>
+          Send test message
+        </button>
+      </div>
+    </Section>
+  );
+}

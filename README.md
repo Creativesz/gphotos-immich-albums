@@ -2,6 +2,7 @@
 
 Copies your **Google Photos album membership** to [Immich](https://immich.app): add a photo to an album in
 Google Photos, and the same file is added to the album with the same name in Immich. Private albums included.
+Set up and monitored in a small web page.
 
 For people who already have their photos in Immich (for example as a backup) and organise them in Google Photos.
 
@@ -10,7 +11,7 @@ For people who already have their photos in Immich (for example as a backup) and
 - Google offers no official API for this. The tool uses the **undocumented web API**, which can break at any
   time and may not be allowed by Google's terms. Use at your own risk.
 - It needs your **browser cookies**. They give broad access to your Google account. Run it only on a machine
-  you control, and never share or commit `cookies.txt`.
+  you control, never share `cookies.txt`, and do not expose the web page without HTTPS.
 
 ## What it does and does not do
 
@@ -20,49 +21,66 @@ For people who already have their photos in Immich (for example as a backup) and
   album, is not mirrored (a renamed album shows up as a new one).
 - Skips untitled albums, assets in the Immich trash, and albums that would be empty.
 - Only sees assets and albums of the user that owns the API key.
-- Syncs changed albums every hour and all albums once a day.
+- Checks for changed albums on your schedule and all albums once a day.
+- Can e-mail you when it stops working, for example because the cookies expired.
 
 ## Setup
 
-Needs Docker with Compose on Linux, and Immich 3.x (tested against the 3.4.2 API).
+Needs Docker with Compose on Linux, and Immich 3.x (developed against 3.4.2).
 
-1. Clone this repository and create the settings and data directory:
+```sh
+git clone https://github.com/Creativesz/gphotos-immich-albums.git
+cd gphotos-immich-albums
+cp .env.example .env
+chmod 600 .env
+mkdir -m 700 data
+```
 
-   ```sh
-   cp .env.example .env
-   mkdir data
-   chmod 700 data && chmod 600 .env
-   ```
+Set `ADMIN_PASSWORD` in `.env`, and `PUID`/`PGID` to your `id -u` / `id -g`. Then:
 
-2. In Immich, create an API key with `asset.upload` (needed to look up checksums), `album.read`,
-   `album.create` and `albumAsset.create`. Put it in `.env`, and set `PUID`/`PGID` to your `id -u` / `id -g`.
-3. In a private browser window, sign in to https://photos.google.com, export the cookies of that site in
-   Netscape format (for example with the "Get cookies.txt LOCALLY" extension), and close the window without
-   signing out. Save the file as `data/cookies.txt` and `chmod 600` it.
-4. Preview. This changes nothing in Immich:
+```sh
+docker compose up -d --build
+```
 
-   ```sh
-   docker compose build
-   docker compose run --rm -e DRY_RUN=true sync
-   ```
+Open <http://127.0.0.1:8095> and sign in. From another computer, either use an SSH tunnel
+(`ssh -L 8095:127.0.0.1:8095 user@server`) or put an HTTPS reverse proxy in front, for example with Caddy:
 
-5. Start:
+```
+photos-sync.example.com {
+    reverse_proxy 127.0.0.1:8095
+}
+```
 
-   ```sh
-   docker compose up -d
-   docker compose logs -f
-   ```
+On the **Settings** page:
 
-## Maintenance
+1. **Immich:** the address and an API key with `asset.upload` (needed to look up checksums), `album.read`,
+   `album.create` and `albumAsset.create`.
+2. **Cookies:** in a private browser window, sign in to https://photos.google.com, export the cookies of that
+   site in Netscape format (for example with the "Get cookies.txt LOCALLY" extension), close the window without
+   signing out, and upload the file.
+3. Optionally the schedule and e-mail.
 
-`Not signed in to Google Photos` in the log means the cookies expired: replace `data/cookies.txt`; no restart
-needed. Set `HEARTBEAT_URL` to be warned when runs stop succeeding (give your monitor an interval of a few hours,
-because a full run takes time).
+Use **Preview** on the Status page to see what a run would do, and the **Albums** page to switch albums off.
+The first run starts as soon as the settings are complete, so if you want to choose first, turn off
+"Synchronise new albums automatically" before uploading the cookies.
+
+## Updating
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Users of the command-line version: add `ADMIN_PASSWORD` to `.env` first. `IMMICH_URL`, `IMMICH_API_KEY` and
+`EXCLUDE_ALBUMS` are taken over on the first start; after that the web page is leading.
 
 ## Development
 
 ```sh
+pip install -r requirements.txt httpx
 python -m unittest
+cd frontend && npm ci && npm run build && cd ..
+python -m tests.demo      # web page with fake Google Photos and Immich on port 8095
 ```
 
 ## Credits
